@@ -1,6 +1,6 @@
 // Scripts: effect scripts (Luau DSP you can add to any voice) and automation scripts.
 import { ScrollView, TextEdit } from "std-widgets.slint";
-import { Theme } from "../theme.slint";
+import { Theme, FocusState } from "../theme.slint";
 import { Key, IconKey, Field, Check, Header, DimLabel, Sep, Panel } from "../widgets/basic.slint";
 import { Dropdown } from "../widgets/controls.slint";
 
@@ -54,7 +54,9 @@ component ListRow inherits Rectangle {
         height: parent.height;
         overflow: elide;
     }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+        clicked => { root.clicked(); } }
 }
 
 export component ScriptsPage inherits Rectangle {
@@ -180,7 +182,10 @@ export component ScriptsPage inherits Rectangle {
                             text: "clear";
                             color: cta.has-hover ? Theme.phosphor : Theme.phosphor-dim;
                             font-family: Theme.dots;
-                            cta := TouchArea { clicked => { ScriptsState.clear-console(); } }
+                            cta := TouchArea {
+                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                                clicked => { ScriptsState.clear-console(); }
+                            }
                         }
                     }
                     ScrollView {

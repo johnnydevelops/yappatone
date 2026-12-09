@@ -1,6 +1,6 @@
 // The Speak page: type, pick a voice, and talk through the virtual mic.
 import { ScrollView, TextEdit } from "std-widgets.slint";
-import { Theme } from "../theme.slint";
+import { Theme, FocusState } from "../theme.slint";
 import { Key, IconKey, Field, Check, Header, DimLabel, Sep, Panel, Meter } from "../widgets/basic.slint";
 import { ParamItem, ValueField, Dropdown } from "../widgets/controls.slint";
 
@@ -213,7 +213,10 @@ export component SpeakPage inherits Rectangle {
                             height: 52px;
                             border-radius: 8px;
                             background: hta.has-hover ? Theme.panel-raised : Theme.casing-deep;
-                            hta := TouchArea { clicked => { SpeakState.replay(i); } }
+                            hta := TouchArea {
+                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                                clicked => { SpeakState.replay(i); }
+                            }
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 6px;

@@ -1,6 +1,6 @@
 // Voice commands and hotkeys: say a phrase or press a key, and a list of actions runs.
 import { ScrollView, TextEdit } from "std-widgets.slint";
-import { Theme } from "../theme.slint";
+import { Theme, FocusState } from "../theme.slint";
 import { Key, IconKey, Field, Check, Header, DimLabel, Sep, Panel, Meter } from "../widgets/basic.slint";
 import { Dropdown } from "../widgets/controls.slint";
 
@@ -258,7 +258,10 @@ export component CommandsPage inherits Rectangle {
                                 height: 32px;
                                 border-radius: 6px;
                                 background: i == CommandsState.profile ? Theme.bone : pta.has-hover ? Theme.panel-raised : transparent;
-                                pta := TouchArea { clicked => { CommandsState.select-profile(i); } }
+                                pta := TouchArea {
+                                    pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                                    clicked => { CommandsState.select-profile(i); }
+                                }
                                 HorizontalLayout {
                                     padding-left: 10px;
                                     padding-right: 6px;
@@ -310,7 +313,10 @@ export component CommandsPage inherits Rectangle {
                             background: i == CommandsState.command ? Theme.panel-raised : cta.has-hover ? Theme.casing : transparent;
                             border-width: i == CommandsState.command ? 1px : 0px;
                             border-color: Theme.line;
-                            cta := TouchArea { clicked => { CommandsState.select-command(i); } }
+                            cta := TouchArea {
+                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                                clicked => { CommandsState.select-command(i); }
+                            }
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 6px;
@@ -415,7 +421,10 @@ export component CommandsPage inherits Rectangle {
                             text: "clear";
                             color: lta.has-hover ? Theme.phosphor : Theme.phosphor-dim;
                             font-family: Theme.dots;
-                            lta := TouchArea { clicked => { CommandsState.clear-log(); } }
+                            lta := TouchArea {
+                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                                clicked => { CommandsState.clear-log(); }
+                            }
                         }
                     }
                     ScrollView {

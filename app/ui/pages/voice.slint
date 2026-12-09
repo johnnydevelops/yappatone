@@ -1,6 +1,6 @@
 // The voice changer page: presets on the left, the module chain on the right.
 import { ScrollView } from "std-widgets.slint";
-import { Theme } from "../theme.slint";
+import { Theme, FocusState } from "../theme.slint";
 import { Key, IconKey, Field, Check, Header, DimLabel, Label, Sep, Panel } from "../widgets/basic.slint";
 import { ParamItem, ValueField, Dropdown } from "../widgets/controls.slint";
 
@@ -122,7 +122,9 @@ component PresetRow inherits Rectangle {
             font-size: Theme.size;
         }
     }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+        clicked => { root.clicked(); } }
 }
 
 // Frequency/gain grid with the EQ curve and draggable band nodes, drawn like the display.
@@ -211,6 +213,7 @@ component EqGraph inherits Rectangle {
     }
 
     TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
         double-clicked => {
             VoiceState.eq-add(root.index, self.mouse-x / root.width, self.mouse-y / root.height);
         }
@@ -241,6 +244,7 @@ component EqGraph inherits Rectangle {
         TouchArea {
             mouse-cursor: move;
             pointer-event(e) => {
+if (e.kind == PointerEventKind.down) { FocusState.release += 1; }
                 if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                     VoiceState.eq-select(root.index, i);
                     VoiceState.begin-edit();

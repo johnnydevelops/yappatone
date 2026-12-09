@@ -1,5 +1,5 @@
 // Keycaps, switches and small pieces shared by every page.
-import { Theme, WindowInfo, TooltipState } from "../theme.slint";
+import { Theme, WindowInfo, TooltipState, FocusState } from "../theme.slint";
 
 // A keycap. It sits on a darker edge and travels down when pressed.
 // `led` keys are switches: a lamp shows whether they're on. `bone` keys are the main action of an area.
@@ -86,6 +86,7 @@ export component Key inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
         pointer-event(e) => {
+if (e.kind == PointerEventKind.down) { FocusState.release += 1; }
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                 root.right-clicked();
             }
@@ -170,6 +171,7 @@ export component Check inherits Rectangle {
         if root.text != "": Text { text: root.text; color: Theme.text; vertical-alignment: center; font-size: Theme.size; }
     }
     TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
         mouse-cursor: pointer;
         clicked => {
             root.checked = !root.checked;
@@ -218,7 +220,11 @@ export component Field inherits Rectangle {
         single-line: true;
         selection-background-color: Theme.phosphor-dim;
         edited => { root.edited(self.text); }
-        accepted => { root.accepted(self.text); }
+        // Enter finishes: the text box lets go of the focus.
+        accepted => {
+            root.accepted(self.text);
+            FocusState.release += 1;
+        }
     }
 }
 

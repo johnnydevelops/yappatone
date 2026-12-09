@@ -63,6 +63,12 @@ export global Theme {
 }
 
 // The window's size, for keeping tooltips and popups on screen.
+// Clicking anything but a text box takes the focus away from text boxes: bumping this
+// moves focus back to the window.
+export global FocusState {
+    in-out property <int> release;
+}
+
 export global WindowInfo {
     in-out property <length> width: 1180px;
     in-out property <length> height: 720px;

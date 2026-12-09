@@ -1,6 +1,6 @@
 // The soundboard: pads in tabs, an inspector for the selected sound, the editor, and online search.
 import { ScrollView } from "std-widgets.slint";
-import { Theme } from "../theme.slint";
+import { Theme, FocusState } from "../theme.slint";
 import { Key, IconKey, Field, Check, Header, DimLabel, Sep, Panel, Meter } from "../widgets/basic.slint";
 import { ParamItem, ValueField, Dropdown } from "../widgets/controls.slint";
 
@@ -223,6 +223,7 @@ component Pad inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
+if (e.kind == PointerEventKind.down) { FocusState.release += 1; }
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !(e.modifiers.control || e.modifiers.shift)) {
                 SoundState.press(root.index);
             }
@@ -252,6 +253,7 @@ component ListRow inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
+if (e.kind == PointerEventKind.down) { FocusState.release += 1; }
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !(e.modifiers.control || e.modifiers.shift)) {
                 SoundState.press(root.index);
             }
@@ -327,7 +329,9 @@ component Swatch inherits Rectangle {
     background: Theme.swatches[root.index];
     border-width: root.current ? 2px : 0px;
     border-color: Theme.text;
-    TouchArea { mouse-cursor: pointer; clicked => { SoundState.set-color(root.index); } }
+    TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+        mouse-cursor: pointer; clicked => { SoundState.set-color(root.index); } }
 }
 
 component Inspector inherits Panel {
@@ -469,7 +473,8 @@ component OnlinePanel inherits Panel {
                     height: 40px;
                     border-radius: 6px;
                     background: rta.has-hover ? Theme.panel-raised : transparent;
-                    rta := TouchArea {}
+                    rta := TouchArea {
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }}
                     HorizontalLayout {
                         padding-left: 8px;
                         padding-right: 4px;
@@ -492,7 +497,8 @@ component OnlinePanel inherits Panel {
 // The editor: a big waveform you drag across to select, and the edits.
 component Editor inherits Rectangle {
     background: #0008;
-    TouchArea {}
+    TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }}
     Panel {
         x: (parent.width - self.width) / 2;
         y: max(10px, (parent.height - self.height) / 2);
@@ -542,6 +548,7 @@ component Editor inherits Rectangle {
                     mouse-cursor: text;
                     property <float> anchor;
                     pointer-event(e) => {
+if (e.kind == PointerEventKind.down) { FocusState.release += 1; }
                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                             self.anchor = clamp(self.mouse-x / parent.width, 0, 1);
                             SoundState.editor-select(self.anchor, self.anchor);
@@ -635,6 +642,7 @@ export component SoundboardPage inherits Rectangle {
                         font-weight: i == SoundState.tab ? 600 : 400;
                     }
                     tta := TouchArea {
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
                         clicked => { SoundState.select-tab(i); }
                         double-clicked => { tab-popup.show(); }
                     }

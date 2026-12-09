@@ -1,5 +1,5 @@
 // The main window: top bar, page sidebar, the current page and the status bar.
-import { Theme, WindowInfo, TooltipState } from "theme.slint";
+import { Theme, WindowInfo, TooltipState, FocusState } from "theme.slint";
 import { Key, IconKey, Check, Header, DimLabel, Sep, Meter, Panel } from "widgets/basic.slint";
 import { ParamItem, ValueField, Dropdown } from "widgets/controls.slint";
 import { VoicePage, VoiceState, PresetItem, ModuleItem, EqBandItem } from "pages/voice.slint";
@@ -102,7 +102,9 @@ component RailKey inherits Rectangle {
             font-weight: root.active ? 600 : 400;
         }
     }
-    ta := TouchArea { clicked => { AppState.page = root.page; } }
+    ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+        clicked => { AppState.page = root.page; } }
 }
 
 // Readout text on the display.
@@ -151,7 +153,10 @@ component Display inherits Rectangle {
                 Rectangle {
                     width: 18px;
                     Image { source: @image-url("../assets/icons/chevron-left.svg"); width: 18px; colorize: prev.has-hover ? Theme.phosphor : Theme.phosphor-dim; }
-                    prev := TouchArea { clicked => { AppState.prev-voice(); } }
+                    prev := TouchArea {
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                        clicked => { AppState.prev-voice(); }
+                    }
                 }
                 Rectangle {
                     horizontal-stretch: 1;
@@ -165,12 +170,18 @@ component Display inherits Rectangle {
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    TouchArea { mouse-cursor: pointer; clicked => { root.open-voices(); } }
+                    TouchArea {
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                        mouse-cursor: pointer; clicked => { root.open-voices(); }
+                    }
                 }
                 Rectangle {
                     width: 18px;
                     Image { source: @image-url("../assets/icons/chevron-right.svg"); width: 18px; colorize: next.has-hover ? Theme.phosphor : Theme.phosphor-dim; }
-                    next := TouchArea { clicked => { AppState.next-voice(); } }
+                    next := TouchArea {
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                        clicked => { AppState.next-voice(); }
+                    }
                 }
             }
             HorizontalLayout {
@@ -252,6 +263,13 @@ export component AppWindow inherits Window {
     // Keys nothing else used, for in-window keys when there are no global ones.
     window-keys := FocusScope {
         init => { self.focus(); }
+        // A click on anything but a text box: take the focus back from text boxes.
+        property <int> release: FocusState.release;
+        changed release => { self.focus(); }
+        // Clicks on empty space.
+        TouchArea {
+            pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+            }
         key-pressed(e) => {
             KeysState.window-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta, true);
             reject
@@ -401,7 +419,10 @@ export component AppWindow inherits Window {
     // ---------- "Press a key" overlay (hotkeys for commands, sounds and voices) ----------
     if CommandsState.capturing: Rectangle {
         background: #000a;
-        TouchArea { clicked => { CommandsState.cancel-capture(); } }
+        TouchArea {
+            pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+            clicked => { CommandsState.cancel-capture(); }
+        }
         Panel {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -455,7 +476,10 @@ export component AppWindow inherits Window {
                         vertical-alignment: center;
                         color: i == AppState.current-voice ? Theme.ink : Theme.text;
                     }
-                    vta := TouchArea { clicked => { AppState.select-voice(i); } }
+                    vta := TouchArea {
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                        clicked => { AppState.select-voice(i); }
+                    }
                 }
             }
         }
@@ -495,7 +519,10 @@ export component AppWindow inherits Window {
                             font-size: Theme.size;
                         }
                     }
-                    hta := TouchArea { clicked => { AppState.jump-history(i); } }
+                    hta := TouchArea {
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
+                        clicked => { AppState.jump-history(i); }
+                    }
                 }
             }
         }

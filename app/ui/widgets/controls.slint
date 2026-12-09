@@ -1,5 +1,5 @@
 // Parameter controls: the drag-to-edit value field and a dropdown.
-import { Theme, TooltipState } from "../theme.slint";
+import { Theme, TooltipState, FocusState } from "../theme.slint";
 
 // Mirrors yappatone_core::params::ParamKind.
 export enum ParamKind { float, int, toggle, choice }
@@ -85,6 +85,7 @@ export component Dropdown inherits Rectangle {
         }
     }
     ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
         mouse-cursor: pointer;
         clicked => { popup.show(); }
     }
@@ -152,6 +153,7 @@ export component Dropdown inherits Rectangle {
                         }
                     }
                     ita := TouchArea {
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { FocusState.release += 1; } }
                         enabled: c != "-";
                         clicked => { root.selected(i); }
                     }
@@ -277,6 +279,7 @@ export component ValueField inherits Rectangle {
         enabled: root.param.kind != ParamKind.choice && !root.typing;
         mouse-cursor: root.param.kind == ParamKind.toggle ? pointer : ew-resize;
         pointer-event(e) => {
+if (e.kind == PointerEventKind.down) { FocusState.release += 1; }
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                 root.start-norm = root.param.norm;
                 root.dragging = root.param.kind != ParamKind.toggle;
@@ -349,7 +352,10 @@ export component ValueField inherits Rectangle {
             single-line: true;
             input-type: decimal;
             selection-background-color: Theme.phosphor-dim;
-            accepted => { root.finish-typing(true); }
+            accepted => {
+                root.finish-typing(true);
+                FocusState.release += 1;
+            }
             changed has-focus => {
                 if (!self.has-focus) {
                     root.finish-typing(true);
