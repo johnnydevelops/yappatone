@@ -47,8 +47,8 @@ jobs:
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
           cp target/release/yappatone AppDir/usr/bin/
-          cp packaging/linux/io.github.yappatone.Yappatone.desktop AppDir/ AppDir/usr/share/applications/
-          cp packaging/linux/io.github.yappatone.Yappatone.svg AppDir/ AppDir/usr/share/icons/hicolor/scalable/apps/
+          for d in AppDir AppDir/usr/share/applications; do cp packaging/linux/io.github.yappatone.Yappatone.desktop $d/; done
+          for d in AppDir AppDir/usr/share/icons/hicolor/scalable/apps; do cp packaging/linux/io.github.yappatone.Yappatone.svg $d/; done
           ln -s usr/bin/yappatone AppDir/AppRun
           curl -sSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
