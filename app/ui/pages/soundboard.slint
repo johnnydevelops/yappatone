@@ -262,8 +262,8 @@ component Inspector inherits Panel {
             changed(v) => { SoundState.set-speed(v); }
         }
         Dropdown {
-            label: "When retriggered";
-            choices: ["Restart", "Play over itself", "Stop (toggle)", "Play while held"];
+            label: "When played again";
+            choices: ["Restart", "Overlap", "Stop", "Play while held"];
             current: SoundState.sel-mode;
             selected(i) => { SoundState.set-mode(i); }
         }
@@ -345,7 +345,7 @@ component OnlinePanel inherits Panel {
         }
         HorizontalLayout {
             spacing: 6px;
-            q := Field { placeholder: "Search, then press Enter"; horizontal-stretch: 1; accepted(t) => { SoundState.online-search(t); } }
+            q := Field { placeholder: "Search"; horizontal-stretch: 1; accepted(t) => { SoundState.online-search(t); } }
             IconKey { icon: @image-url("../../assets/icons/search.svg"); clicked => { SoundState.online-search(q.text); } }
         }
         if SoundState.online-status != "": Text {
@@ -471,7 +471,7 @@ component Editor inherits Rectangle {
                     bone: true;
                     text: "Save";
                     enabled: SoundState.editor-dirty && SoundState.editor-can-save;
-                    tooltip: SoundState.editor-can-save ? "" : "Synced folder file: save a copy instead";
+                    tooltip: SoundState.editor-can-save ? "" : "Files in synced folders can't be overwritten";
                     clicked => { SoundState.editor-save(false); }
                 }
             }
@@ -494,7 +494,7 @@ export component SoundboardPage inherits Rectangle {
                 spacing: 6px;
                 height: Theme.row + 3px;
                 Key { bone: true; icon: @image-url("../../assets/icons/plus.svg"); text: "Add sounds"; clicked => { SoundState.add-sounds(); } }
-                Key { icon: @image-url("../../assets/icons/square.svg"); text: "Stop all"; clicked => { SoundState.stop-all(); } }
+                Key { icon: @image-url("../../assets/icons/square.svg"); text: "Stop sounds"; clicked => { SoundState.stop-all(); } }
                 Key { text: "To mic"; led: true; checked: SoundState.to-mic;  clicked => { SoundState.toggle-to-mic(); } }
                 Field {
                     placeholder: "Search sounds";
@@ -502,7 +502,7 @@ export component SoundboardPage inherits Rectangle {
                     horizontal-stretch: 1;
                     edited(t) => { SoundState.set-search(t); }
                 }
-                Key { icon: @image-url("../../assets/icons/volume-2.svg"); text: "Even out"; tooltip: "Match loudness in this tab"; clicked => { SoundState.normalize(); } }
+                Key { icon: @image-url("../../assets/icons/volume-2.svg"); text: "Match loudness"; tooltip: "Make the sounds in this tab equally loud"; clicked => { SoundState.normalize(); } }
                 Key { icon: @image-url("../../assets/icons/globe.svg"); text: "Online"; led: true; checked: SoundState.online; clicked => { SoundState.toggle-online(); } }
                 Key { text: "S"; compact: true; checked: SoundState.size == 0; clicked => { SoundState.set-size(0); } }
                 Key { text: "M"; compact: true; checked: SoundState.size == 1; clicked => { SoundState.set-size(1); } }
@@ -562,9 +562,14 @@ export component SoundboardPage inherits Rectangle {
             sv := ScrollView {
                 vertical-stretch: 1;
                 property <int> columns: max(1, floor((self.visible-width + root.gap) / (root.pad-w + root.gap)));
+                // Size the scrollable area explicitly so the grid starts at the top.
+                content-width: self.visible-width;
+                content-height: max(self.visible-height, ceil(SoundState.sounds.length / self.columns) * (root.pad-h + root.gap));
                 Rectangle {
-                    width: sv.visible-width;
-                    height: max(sv.visible-height, ceil(SoundState.sounds.length / sv.columns) * (root.pad-h + root.gap));
+                    x: 0;
+                    y: 0;
+                    width: sv.content-width;
+                    height: sv.content-height;
                     for s[i] in SoundState.sounds: Pad {
                         x: mod(i, sv.columns) * (root.pad-w + root.gap);
                         y: floor(i / sv.columns) * (root.pad-h + root.gap);
@@ -659,7 +664,7 @@ export component SoundboardPage inherits Rectangle {
                     Key {
                         danger: true;
                         text: SoundState.tab-folder != "" ? "Stop syncing" : "Delete tab";
-                        tooltip: SoundState.tab-folder != "" ? "Your files stay where they are" : "";
+                        tooltip: SoundState.tab-folder != "" ? "Your files aren't touched" : "";
                         clicked => { SoundState.delete-tab(); tab-popup.close(); }
                     }
                 }

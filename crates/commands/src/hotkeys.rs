@@ -207,8 +207,7 @@ mod linux {
 
     // ---------- evdev ----------
 
-    const INPUT_HELP: &str = "Global hotkeys on this desktop need access to your keyboards. \
-        Add yourself to the input group (`sudo usermod -aG input $USER`), then log out and back in.";
+    const INPUT_HELP: &str = "Global hotkeys need access to your keyboards. See docs/voice-commands.md.";
 
     #[derive(Default)]
     struct Shared {

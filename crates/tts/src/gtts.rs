@@ -118,7 +118,7 @@ impl Gtts {
             .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
             .header("Referer", "http://translate.google.com/")
             .send(body)
-            .context("couldn't reach Google Translate (are you online?)")?;
+            .context("couldn't reach Google Translate. Check your internet connection.")?;
         let text = resp.body_mut().read_to_string().context("couldn't read Google's answer")?;
         let audio = parse_response(&text)?;
         decode_audio(&audio).context("couldn't decode Google's audio")
@@ -219,7 +219,7 @@ pub(crate) fn parse_response(text: &str) -> anyhow::Result<Vec<u8>> {
         }
     }
     if text.contains("\"er\"") || text.contains("error") {
-        bail!("Google refused the request (the language may not be supported, or it's rate-limiting you)");
+        bail!("Google refused the request. The language may not be supported, or too many requests were sent.");
     }
     bail!("Google's answer had no audio in it")
 }

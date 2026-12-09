@@ -163,7 +163,8 @@ impl App {
                     self.toast(&format!("Couldn't load \"{name}\": {error}"), true);
                 }
                 Work::Decoded { path, result } => self.on_decoded(path, result),
-                Work::FolderDecoded { path, tab, result } => self.on_folder_decoded(path, tab, result),
+                Work::Analysed { id, result } => self.on_analysed(id, result),
+                Work::PlayReady { id, preview, result } => self.on_play_ready(id, preview, result),
                 Work::OnlineResults { seq, results } => self.on_online_results(seq, results),
                 Work::OnlineFetched { name, add, result } => self.on_online_fetched(name, add, result),
                 Work::TtsVoices { engine, result } => self.on_tts_voices(engine, result),
@@ -612,6 +613,15 @@ impl App {
         }
     }
 
+    /// Another start of Yappatone asked us to show the window.
+    fn check_show_request(&mut self) {
+        let path = self.paths.show_request_file();
+        if path.exists() {
+            let _ = std::fs::remove_file(&path);
+            self.show_window();
+        }
+    }
+
     fn tray_tick(&mut self) {
         let Some(tray) = &self.tray else { return };
         let f = self.settings.flags;
@@ -639,6 +649,9 @@ impl App {
     pub fn tick(&mut self) {
         self.handle_work();
         self.tray_tick();
+        if self.last_ram.elapsed() > Duration::from_millis(900) {
+            self.check_show_request();
+        }
         self.board_tick();
         self.tts_tick();
         self.commands_tick();
@@ -649,7 +662,7 @@ impl App {
                 Returned::RecTest(buf) => {
                     self.rec_testing = false;
                     if buf.is_empty() {
-                        self.toast("Nothing recorded", true);
+                        self.toast("Nothing was recorded", true);
                     } else {
                         let secs = buf.len() as f32 / self.audio.sample_rate();
                         self.test_audio = Some(Arc::new(buf));
@@ -665,7 +678,7 @@ impl App {
                     self.settings.flags.hear_myself = false;
                     self.settings_dirty = true;
                     self.refresh_flags();
-                    self.toast("Feedback: Hear me turned off", true);
+                    self.toast("Hear myself turned off to stop feedback", true);
                 }
                 _ => {}
             }
@@ -683,7 +696,7 @@ impl App {
         s.set_status_buf(format!("buf {:.0} ms", buf / sr * 1000.0).into());
         // Input buffer + what waits in the ring + effects + output buffer.
         s.set_status_lat(format!("lat ~{:.0} ms", (buf * 2.0 + fill + chain) / sr * 1000.0).into());
-        s.set_status_dsp(format!("dsp {:.1}%", stats.dsp_load.load() * 100.0).into());
+        s.set_status_dsp(format!("dsp {:.0}%", stats.dsp_load.load() * 100.0).into());
         s.set_status_sfx(format!("sfx {}", stats.active_count.load(Relaxed)).into());
         s.set_sounds_playing(stats.active_count.load(Relaxed) > 0);
 
@@ -700,7 +713,8 @@ impl App {
             if let Some(pid) = self.pid {
                 self.sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
                 if let Some(p) = self.sys.process(pid) {
-                    s.set_status_ram(format!("ram {:.1} MB", p.memory() as f64 / 1_048_576.0).into());
+                    let mb = p.memory() as f64 / 1_048_576.0;
+                    s.set_status_ram(if mb >= 1024.0 { format!("ram {:.1} GB", mb / 1024.0) } else { format!("ram {mb:.0} MB") }.into());
                 }
             }
         }
@@ -989,7 +1003,7 @@ fn wire_voice(ui: &AppWindow, app: &Shared) {
     });
     on!(vs, on_delete_preset, app, |a| {
         if a.doc.presets.len() <= 1 {
-            a.toast("You need at least one voice.", true);
+            a.toast("You need at least one voice", true);
             return;
         }
         let i = a.doc.current;
@@ -1017,9 +1031,9 @@ fn wire_voice(ui: &AppWindow, app: &Shared) {
                 let i = a.doc.presets.len() - 1;
                 a.commit("Import voices");
                 a.select_preset(i);
-                a.toast(&format!("Imported {n} voice(s)."), false);
+                a.toast(&format!("Imported {}", crate::util::count(n, "voice")), false);
             }
-            Ok(_) => a.toast("That file has no voices in it.", true),
+            Ok(_) => a.toast("No voices found in that file", true),
             Err(e) => a.toast(&format!("Couldn't import: {e}"), true),
         }
     });
@@ -1103,11 +1117,11 @@ fn wire_voice(ui: &AppWindow, app: &Shared) {
         a.audio.set_flags(a.settings.flags);
         a.settings_dirty = true;
         a.refresh_flags();
-        a.toast("Panic: mic muted, sounds stopped", false);
+        a.toast("Mic muted and sounds stopped", false);
     });
     on!(vs, on_ab_toggle, app, |a| {
         if a.editing != Editing::Voice {
-            a.toast("Select a voice first.", false);
+            a.toast("Select a voice first", false);
             return;
         }
         let i = a.doc.current;
@@ -1124,7 +1138,7 @@ fn wire_voice(ui: &AppWindow, app: &Shared) {
     });
     on!(vs, on_rec_test, app, |a| {
         if a.audio.engine().is_none() {
-            a.toast("Audio isn't running.", true);
+            a.toast("Audio isn't running", true);
             return;
         }
         if a.rec_testing {
@@ -1194,7 +1208,7 @@ fn wire_voice(ui: &AppWindow, app: &Shared) {
         let m = m as usize;
         let Some(values) = a.module_values(m) else { return };
         let Some(b) = (0..eq::BANDS).find(|&b| values[eq::band_param(b, 0)] < 0.5) else {
-            a.toast("All 8 bands are in use.", false);
+            a.toast("All 8 bands are in use", false);
             return;
         };
         let range = voice::eq_range(&values);

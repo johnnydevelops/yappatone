@@ -22,8 +22,8 @@ function process(buf, n)
 end
 ```
 
-- `buf` holds `n` samples (1-based, mono, -1..1); change them in place.
-- Each entry of `params` becomes a control on the effect's panel; read its value as `p.<name>`. Entries take `name`, `min`, `max`, `default`, and optionally `unit`, `log = true` (for frequencies), `toggle = true` (on/off) or `choices = { "A", "B" }` (a menu; the value is the index, from 0).
+- `buf` holds `n` mono samples between -1 and 1, numbered from 1. Change them in place.
+- Each entry of `params` becomes a control on the effect's panel. Read its value as `p.<name>`. Entries take `name`, `min`, `max` and `default`, plus optionally `unit`, `log = true` for frequencies, `toggle = true` for an on/off switch, or `choices = { "A", "B" }` for a menu whose value is the chosen index, counted from 0.
 - Optional: `init()` runs once the sample rate is known, `reset()` clears your state, and a global `latency` (in samples) reports delay you add.
 
 Press **Apply** (or switch on **Live**) to load it, then **Use in voice** to add it to the voice you're editing. Effect scripts also appear in every voice's *Add effect* menu as "Script: name".
@@ -70,7 +70,7 @@ end)
 | | |
 |---|---|
 | `on_start()` | Runs when the script loads |
-| `after(ms, fn)`, `every(ms, fn)` | Timers; both return an id for `cancel(id)` |
+| `after(ms, fn)`, `every(ms, fn)` | Timers. Both return an id you can pass to `cancel(id)` |
 | `wait(ms)` | Pause the script |
 | `print(...)` | Write to the console |
 | `app.play_sound(name)`, `app.stop_sounds()` | The soundboard |

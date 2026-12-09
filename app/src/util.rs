@@ -72,3 +72,8 @@ pub fn merge_model<T: Clone + PartialEq + 'static>(old: &slint::ModelRc<T>, new:
     let rows: Vec<T> = new.iter().collect();
     if update_rows(old, &rows) { old.clone() } else { new }
 }
+
+/// "1 sound", "3 sounds".
+pub fn count(n: usize, noun: &str) -> String {
+    if n == 1 { format!("1 {noun}") } else { format!("{n} {noun}s") }
+}

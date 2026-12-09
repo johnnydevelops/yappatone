@@ -27,7 +27,7 @@ pub fn search(provider: usize, query: &str, freesound_key: &str) -> anyhow::Resu
 }
 
 fn get_text(url: &str) -> anyhow::Result<String> {
-    let mut resp = yappatone_tts::http::agent().get(url).call().context("couldn't reach the site (are you online?)")?;
+    let mut resp = yappatone_tts::http::agent().get(url).call().context("couldn't reach the site. Check your internet connection.")?;
     Ok(resp.body_mut().with_config().limit(8 * 1024 * 1024).read_to_string()?)
 }
 

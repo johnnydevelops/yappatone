@@ -2,7 +2,7 @@
 
 Yappatone changes your voice, plays sounds and speech into your microphone, and runs commands when you say a phrase or press a key. Use it in Discord, OBS, games or any app that takes a mic.
 
-It runs on **Linux** and **Windows**; macOS is on the way.
+It runs on **Linux** and **Windows**. macOS is on the way.
 
 ![The voice page: presets on the left, the effects of the selected voice on the right](docs/screenshots/voice.png)
 
@@ -27,7 +27,7 @@ It runs on **Linux** and **Windows**; macOS is on the way.
 Download the latest version for your system from the [releases page](https://github.com/johnnydevelops/yappatone/releases) and unpack it:
 
 - **Linux:** run `yappatone` from the unpacked folder. It adds itself to your app menu the first time it runs (and updates that entry if you move the folder).
-- **Windows:** run `yappatone.exe`. Windows may warn you the first time because the program isn't signed yet; choose *More info*, then *Run anyway*.
+- **Windows:** run `yappatone.exe`. Windows may warn you the first time because the program isn't signed yet. Choose *More info*, then *Run anyway*.
 
 You can also [build it yourself](#build-it-yourself).
 
@@ -40,7 +40,7 @@ Other apps need a microphone to listen to, so Yappatone sends everything to a **
 **Windows:** Windows can't add a microphone without a driver, so install a free virtual cable first:
 
 1. Install [VB-CABLE](https://vb-audio.com/Cable/) and restart.
-2. In Yappatone, open **Setup**. *Virtual mic output* finds "CABLE Input" by itself; check that it's selected.
+2. In Yappatone, open **Setup**. *Virtual mic output* should already show "CABLE Input".
 3. In Discord, OBS or your game, choose **CABLE Output** as your microphone.
 
 Any other virtual cable (VoiceMeeter, for example) works too: pick its input as Yappatone's virtual mic output.
@@ -59,7 +59,7 @@ Any other virtual cable (VoiceMeeter, for example) works too: pick its input as 
 
 **Keys.** Give Yappatone's own actions a global key: stop all sounds, mic on/off, push to talk or push to mute, voice FX, next/previous voice, save the last 30 seconds, panic and more. If a key is already used by a sound, voice or command, the page says so.
 
-**Mixer.** Set the level of every part of the mix. *App audio* on the right is where you choose apps to pass through; switch on as many as you like. On Linux the apps are moved onto Yappatone, so keep *To me* on to keep hearing them. On Windows they keep playing to your speakers as usual and a copy goes to the mic.
+**Mixer.** Set the level of every part of the mix. Under *App audio*, switch on any apps you want to pass through. On Linux the apps are moved onto Yappatone, so keep *To me* on to keep hearing them. On Windows they keep playing to your speakers as usual and a copy goes to the mic.
 
 **Scripts.** Write an effect in a few lines and add it to any voice, or an automation that reacts to commands and timers. Use *Insert example* in the editor to get started. See [docs/scripting.md](docs/scripting.md).
 
@@ -71,17 +71,17 @@ Some voices come from separate free programs. Yappatone downloads them from thei
 |---|---|---|
 | Microsoft Sam, Mike, Mary and the TruVoice voices | [OpenSAPI4](https://github.com/phyce/OpenSAPI4), an open-source re-creation of the SAPI4 engines | about 15 MB, voices included |
 | Natural neural voices | [Piper](https://github.com/rhasspy/piper) and a voice from [piper-voices](https://huggingface.co/rhasspy/piper-voices) | about 90 MB with one voice |
-| eSpeak | [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (Yappatone uses yours if it's installed) | comes with Piper on Linux and macOS; about 13 MB on Windows |
+| eSpeak | [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (Yappatone uses yours if it's installed) | comes with Piper on Linux and macOS, about 13 MB on Windows |
 
-Prefer your own copies? Point Yappatone at them in **Setup**. Google voices need an internet connection; everything else, voice commands included, works offline.
+Prefer your own copies? Point Yappatone at them in **Setup**. Google voices need an internet connection. Everything else works offline, voice commands included.
 
 More detail: [docs/tts.md](docs/tts.md).
 
 ## Troubleshooting
 
-**Others can't hear me.** Check that you picked *Yappatone Virtual Mic* (Linux) or *CABLE Output* (Windows) as your microphone in Discord, OBS or your game, and that *Mic* is lit in Yappatone's top bar. *Mic* off mutes your voice everywhere, your own headphones included; *Private mode* keeps the virtual mic silent while you still hear yourself.
+**Others can't hear me.** Check that you picked *Yappatone Virtual Mic* (Linux) or *CABLE Output* (Windows) as your microphone in Discord, OBS or your game, and that *Mic* is lit in Yappatone's top bar. *Mic* off mutes your voice everywhere, your own headphones included. *Private mode* keeps the virtual mic silent while you still hear yourself.
 
-**My voice is delayed or crackles.** In **Setup**, try a different buffer size. Smaller means less delay; larger means fewer crackles. The pitch effect adds about 20 ms; its "Classic" character adds about half that.
+**My voice is delayed or crackles.** In **Setup**, try a different buffer size. Smaller means less delay, larger means fewer crackles. The pitch effect adds about 20 ms, or about 10 ms with its "Classic" character.
 
 **Hotkeys don't work on Linux (Wayland).** Yappatone asks your desktop for global shortcuts, and KDE and GNOME 48+ show a dialog to approve them. On other desktops it reads the keyboard directly, which needs your user in the `input` group: `sudo usermod -aG input $USER`, then log out and back in.
 
@@ -93,7 +93,7 @@ More detail: [docs/tts.md](docs/tts.md).
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs) (1.88 or newer).
+You need [Rust](https://rustup.rs) (1.89 or newer).
 
 **Linux** also needs a few development packages. On Debian/Ubuntu:
 
@@ -132,4 +132,4 @@ The code is a Cargo workspace:
 
 ## License
 
-Yappatone is free software under the [GNU General Public License v3.0 or later](LICENSE). It builds on many open-source projects; see [THIRD_PARTY.md](THIRD_PARTY.md).
+Yappatone is free software under the [GNU General Public License v3.0 or later](LICENSE). It builds on many open-source projects, listed in [THIRD_PARTY.md](THIRD_PARTY.md).

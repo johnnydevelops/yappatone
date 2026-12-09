@@ -177,7 +177,7 @@ impl App {
             Err(e) => {
                 self.speak.speak_after_install = None;
                 if e != "cancelled" {
-                    self.toast(&format!("Setting it up failed: {e}"), true);
+                    self.toast(&format!("Setup failed. {e}"), true);
                 }
             }
         }
@@ -356,6 +356,7 @@ impl App {
         }
         s.set_to_mic(self.settings.speak.to_mic);
         s.set_to_me(self.settings.speak.to_me);
+        s.set_through_fx(self.settings.speak.through_fx);
         s.set_busy(self.speak.busy);
         s.set_status(self.speak.status.clone().into());
         let history: Vec<SpokenItem> = self.speak.history.iter().map(|h| SpokenItem { text: h.text.clone().into(), detail: h.detail.clone().into() }).collect();
@@ -429,7 +430,8 @@ impl App {
                     .routes
                     .remove(&seq)
                     .unwrap_or((self.settings.speak.to_mic, self.settings.speak.to_me));
-                self.play_data(TTS_KEY, data.clone(), to_mic && self.settings.sounds_to_mic, to_me);
+                let fx = self.settings.speak.through_fx;
+                self.play_data(TTS_KEY, data.clone(), to_mic && self.settings.sounds_to_mic, to_me, fx);
                 self.speak.history.insert(0, Spoken { text, detail, audio: data });
                 self.speak.history.truncate(HISTORY);
                 self.speak.status.clear();
@@ -520,7 +522,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
     on!(s, on_speak, app, |a| {
         let text = a.ui().global::<SpeakState>().get_text().to_string();
         if text.trim().is_empty() {
-            a.toast("Type something to say first.", false);
+            a.toast("Type something to say first", false);
             return;
         }
         let missing = a.tts_engine().filter(|e| e.check().is_err()).map(|e| e.id().to_string());
@@ -555,6 +557,11 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         a.settings_dirty = true;
         a.refresh_speak();
     });
+    on!(s, on_toggle_through_fx, app, |a| {
+        a.settings.speak.through_fx = !a.settings.speak.through_fx;
+        a.settings_dirty = true;
+        a.refresh_speak();
+    });
     on!(s, on_toggle_to_me, app, |a| {
         a.settings.speak.to_me = !a.settings.speak.to_me;
         a.settings_dirty = true;
@@ -566,7 +573,8 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         if let Some(h) = a.speak.history.get(i as usize) {
             let audio = h.audio.clone();
             let (to_mic, to_me) = (a.settings.speak.to_mic && a.settings.sounds_to_mic, a.settings.speak.to_me);
-            a.play_data(TTS_KEY, audio, to_mic, to_me);
+            let fx = a.settings.speak.through_fx;
+            a.play_data(TTS_KEY, audio, to_mic, to_me, fx);
         }
     });
     on!(s, on_open_url, app, |_a, url| crate::util::open(&url));

@@ -396,7 +396,7 @@ fn build_monitor(dev: &cpal::Device, rate: u32, buffer: u32, rx: Consumer<f32>, 
     let (cfg, fmt) = pick_config(dev, false, rate, buffer)?;
     if cfg.sample_rate != rate {
         // Rare on PipeWire/WASAPI shared mode with matching defaults; keep it simple for now.
-        anyhow::bail!("headphones run at {} Hz but the virtual mic at {rate} Hz; pick devices with the same rate", cfg.sample_rate);
+        anyhow::bail!("the headphones run at {} Hz and the virtual mic at {rate} Hz. Pick devices with the same rate.", cfg.sample_rate);
     }
     macro_rules! build {
         ($t:ty) => {

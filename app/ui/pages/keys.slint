@@ -27,7 +27,7 @@ export component KeysPage inherits Rectangle {
                 padding: 16px;
                 spacing: 10px;
                 Header { text: "Keys"; }
-                if KeysState.backend != "": Text { text: "Hotkeys: " + KeysState.backend; color: Theme.text-faint; font-size: Theme.size-small; }
+                if KeysState.backend != "": Text { text: KeysState.backend; color: Theme.text-faint; font-size: Theme.size-small; }
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {

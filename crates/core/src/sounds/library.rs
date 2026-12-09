@@ -53,6 +53,45 @@ pub struct SoundEntry {
     /// Size and modification time of the external file when it was last read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stamp: Option<(u64, u64)>,
+    /// Whether duration, waveform and loudness have been read (synced-folder sounds appear
+    /// before they are).
+    #[serde(default = "yes")]
+    pub analysed: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// What reading a file tells us, without keeping its audio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Analysis {
+    pub duration: f32,
+    pub format: String,
+    pub bytes: u64,
+    pub lufs: Option<f32>,
+    pub peaks: Vec<u8>,
+}
+
+/// Files above this size only get their duration read (no waveform or loudness).
+const FULL_ANALYSIS_MAX_BYTES: u64 = 48 * 1024 * 1024;
+
+/// Read a file's duration, waveform and loudness. Large files only get the duration.
+pub fn analyse_file(path: &Path) -> anyhow::Result<Analysis> {
+    let bytes = fs::metadata(path)?.len();
+    if bytes > FULL_ANALYSIS_MAX_BYTES {
+        let (duration, format) = decode::probe(path)?;
+        return Ok(Analysis { duration: duration.unwrap_or(0.0), format, bytes, lufs: None, peaks: Vec::new() });
+    }
+    // The file's own rate: no resampling needed just to look at it.
+    let d = decode::decode_file(path, None)?;
+    Ok(Analysis {
+        duration: d.data.duration_secs(),
+        format: d.format.clone(),
+        bytes,
+        lufs: d.data.loudness_lufs(),
+        peaks: d.data.peaks(PEAK_POINTS).iter().map(|p| (p.clamp(0.0, 1.0) * 255.0).round() as u8).collect(),
+    })
 }
 
 impl Default for SoundEntry {
@@ -80,6 +119,7 @@ impl Default for SoundEntry {
             peaks: Vec::new(),
             external: None,
             stamp: None,
+            analysed: true,
         }
     }
 }
@@ -88,6 +128,16 @@ impl SoundEntry {
     /// A stable number for the audio engine, derived from the id.
     pub fn key(&self) -> u64 {
         key_of(&self.id)
+    }
+
+    /// Take in what [`analyse_file`] found.
+    pub fn apply(&mut self, a: Analysis) {
+        self.duration = a.duration;
+        self.format = a.format;
+        self.bytes = a.bytes;
+        self.lufs = a.lufs;
+        self.peaks = a.peaks;
+        self.analysed = true;
     }
 
     /// Refresh the cached facts from decoded audio.
@@ -143,31 +193,16 @@ pub fn file_stamp(path: &Path) -> Option<(u64, u64)> {
     Some((m.len(), t))
 }
 
-/// Audio files in `dir` and its subfolders (a few levels deep), sorted.
+/// Audio files directly in `dir` (not in subfolders), sorted.
 pub fn scan_folder(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![(dir.to_path_buf(), 0)];
-    while let Some((d, depth)) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&d) else { continue };
-        for e in entries.flatten() {
-            let p = e.path();
-            let hidden = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.'));
-            if hidden {
-                continue;
-            }
-            if p.is_dir() {
-                if depth < 4 {
-                    stack.push((p, depth + 1));
-                }
-            } else if p
-                .extension()
-                .and_then(|x| x.to_str())
-                .is_some_and(|x| decode::EXTENSIONS.contains(&x.to_ascii_lowercase().as_str()))
-            {
-                out.push(p);
-            }
-        }
-    }
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut out: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.')))
+        .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| decode::AUDIO_EXTENSIONS.contains(&x.to_ascii_lowercase().as_str())))
+        .filter(|p| p.is_file())
+        .collect();
     out.sort();
     out
 }
@@ -269,6 +304,28 @@ impl Library {
         plan
     }
 
+    /// Add a sound for a file in a synced folder right away, from its name alone; its
+    /// duration and waveform are filled in later (see [`analyse_file`]).
+    pub fn add_external_stub(&mut self, path: &Path, tab: &str) -> SoundEntry {
+        let id = uuid::Uuid::new_v4().to_string();
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("audio").to_ascii_lowercase();
+        let e = SoundEntry {
+            file: format!("{id}.{ext}"),
+            id,
+            name: path.file_stem().and_then(|s| s.to_str()).unwrap_or("Sound").replace(['_', '-'], " "),
+            tab: tab.into(),
+            color: (self.sounds.len() % 8) as u8,
+            format: ext,
+            bytes: fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+            external: Some(path.to_path_buf()),
+            stamp: file_stamp(path),
+            analysed: false,
+            ..Default::default()
+        };
+        self.sounds.push(e.clone());
+        e
+    }
+
     /// Add (or refresh) a sound for a file in a synced folder.
     pub fn upsert_external(&mut self, path: &Path, tab: &str, decoded: &Decoded) -> SoundEntry {
         let bytes = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -358,7 +415,7 @@ impl Library {
         let files = self.files_dir();
         let e = self.get_mut(id).ok_or_else(|| anyhow!("no such sound"))?;
         if e.external.is_some() {
-            anyhow::bail!("this sound is a file in a synced folder, so Yappatone doesn't change it; save a copy instead");
+            anyhow::bail!("files in synced folders can't be overwritten. Save a copy instead.");
         }
         let old = files.join(&e.file);
         e.file = format!("{}.wav", e.id);
@@ -503,8 +560,11 @@ mod tests {
         let music = dir.path().join("My Sounds");
         fs::create_dir_all(music.join("sub")).unwrap();
         tone(&music.join("a.wav"), 0.2);
-        tone(&music.join("sub/b.wav"), 0.2);
+        tone(&music.join("b.wav"), 0.2);
+        // Subfolders and non-audio files are left out.
+        tone(&music.join("sub/c.wav"), 0.2);
         fs::write(music.join("notes.txt"), "not audio").unwrap();
+        fs::write(music.join("clip.mp4"), "video").unwrap();
         let mut lib = Library::open(&dir.path().join("lib"));
         let tab = lib.add_folder(&music).unwrap();
         assert_eq!(tab, "My Sounds");
@@ -512,8 +572,11 @@ mod tests {
         let plan = lib.sync_plan(&folder);
         assert_eq!(plan.add.len(), 2);
         for p in &plan.add {
-            let d = decode::decode_file(p, Some(48_000)).unwrap();
-            lib.upsert_external(p, &tab, &d);
+            let e = lib.add_external_stub(p, &tab);
+            assert!(!e.analysed);
+            let a = analyse_file(p).unwrap();
+            assert!((a.duration - 0.2).abs() < 0.01 && a.peaks.len() == PEAK_POINTS);
+            lib.get_mut(&e.id).unwrap().apply(a);
         }
         assert_eq!(lib.sync_plan(&folder), SyncPlan::default());
         // Deleting in Yappatone never deletes the file.
@@ -522,7 +585,7 @@ mod tests {
         lib.remove(&id);
         assert!(path.exists());
         // A file removed from the folder disappears from the tab.
-        fs::remove_file(music.join("sub/b.wav")).unwrap();
+        fs::remove_file(music.join("b.wav")).unwrap();
         let plan = lib.sync_plan(&folder);
         assert_eq!(plan.remove.len(), 1);
         assert_eq!(plan.add, vec![path]);

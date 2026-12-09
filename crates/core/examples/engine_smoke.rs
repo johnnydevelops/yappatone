@@ -31,6 +31,7 @@ fn main() -> anyhow::Result<()> {
         start: 0,
         end: 0,
         mode: PlayMode::Restart,
+        through_fx: false,
     })));
     let secs: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(3);
     for _ in 0..secs * 2 {

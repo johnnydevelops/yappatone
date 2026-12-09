@@ -12,8 +12,10 @@ pub enum Work {
     SoundLoaded { id: String, rate: u32, data: Arc<SoundData> },
     SoundFailed { id: String, error: String },
     Decoded { path: PathBuf, result: Result<Decoded, String> },
-    /// A file from a synced folder was read.
-    FolderDecoded { path: PathBuf, tab: String, result: Result<Decoded, String> },
+    /// A synced-folder sound's duration/waveform was read.
+    Analysed { id: String, result: Result<yappatone_core::sounds::library::Analysis, String> },
+    /// A sound that wasn't in memory was decoded so it can play.
+    PlayReady { id: String, preview: bool, result: Result<Arc<SoundData>, String> },
     OnlineResults { seq: u64, results: Result<Vec<OnlineSound>, String> },
     OnlineFetched { name: String, add: bool, result: Result<(Vec<u8>, Decoded), String> },
     TtsVoices { engine: String, result: Result<Vec<yappatone_tts::VoiceInfo>, String> },

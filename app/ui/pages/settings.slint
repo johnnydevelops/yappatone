@@ -93,7 +93,7 @@ export component SettingsPage inherits Rectangle {
                 Dropdown { choices: SettingsState.outputs; current: SettingsState.monitor; selected(i) => { SettingsState.select-monitor(i); } width: 420px; }
             }
             Row {
-                label: "Buffer (frames)";
+                label: "Buffer size";
                 Dropdown { choices: SettingsState.buffer-sizes; current: SettingsState.buffer; selected(i) => { SettingsState.select-buffer(i); } width: 120px; }
 
             }
@@ -113,7 +113,7 @@ export component SettingsPage inherits Rectangle {
             Sep {}
             Header { text: "Virtual microphone"; }
             Row {
-                label: "State";
+                label: "Status";
                 Text {
                     text: SettingsState.vmic-status;
                     color: SettingsState.vmic-ready ? Theme.phosphor : Theme.warn;
@@ -182,7 +182,7 @@ export component SettingsPage inherits Rectangle {
             if !SettingsState.has-tray: Row {
                 label: "";
                 DimLabel {
-                    text: "No tray on this desktop: closing the window quits";
+                    text: "This desktop has no tray, so closing the window quits";
                     wrap: word-wrap;
                     horizontal-stretch: 1;
                 }
@@ -197,7 +197,11 @@ export component SettingsPage inherits Rectangle {
             }
             Row {
                 label: "Version";
-                DimLabel { text: "Yappatone " + SettingsState.version + " · GPL-3.0-or-later"; }
+                DimLabel { text: SettingsState.version; }
+            }
+            Row {
+                label: "License";
+                DimLabel { text: "GPL-3.0-or-later"; }
             }
         }
     }

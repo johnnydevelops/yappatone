@@ -52,7 +52,7 @@ mod imp {
         let out = Command::new("pactl")
             .args(args)
             .output()
-            .map_err(|e| anyhow::anyhow!("couldn't run pactl ({e}). Install pulseaudio-utils (or pipewire-pulse)."))?;
+            .map_err(|e| anyhow::anyhow!("couldn't run pactl ({e}). Install pulseaudio-utils or pipewire-pulse."))?;
         if !out.status.success() {
             anyhow::bail!("pactl {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
         }
@@ -154,7 +154,7 @@ mod imp {
             VmicState::NeedsCable { url: VB_CABLE_URL }
         }
         pub fn create(&mut self) -> anyhow::Result<()> {
-            anyhow::bail!("this system needs a virtual audio cable; see {}", VB_CABLE_URL)
+            anyhow::bail!("this system needs a virtual audio cable ({VB_CABLE_URL})")
         }
         pub fn remove(&mut self) {}
         pub fn remove_any(&mut self) -> anyhow::Result<()> {

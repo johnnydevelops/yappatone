@@ -77,7 +77,7 @@ impl App {
     pub(crate) fn script_call(&mut self, function: &str) {
         match &self.scripts.automation {
             Some(a) => a.call(function, Vec::new()),
-            None => self.toast("There are no automation scripts to run.", true),
+            None => self.toast("No automation scripts to run", true),
         }
     }
 
@@ -177,7 +177,8 @@ impl App {
             match self.scripts.library.set_script(&name, &code) {
                 Ok(params) => {
                     if !quiet {
-                        self.console(&format!("{name}: loaded, {} parameter(s).", params.len()), false);
+                        self.console(&format!("Loaded {name}"), false);
+                    let _ = params;
                     }
                     self.reload_chains();
                 }
@@ -191,7 +192,7 @@ impl App {
                         None => self.start_automation(),
                     }
                     if !quiet {
-                        self.console(&format!("{name}: reloaded."), false);
+                        self.console(&format!("Reloaded {name}"), false);
                     }
                 }
                 Err(e) => self.console(&format!("{name}: {e}"), true),

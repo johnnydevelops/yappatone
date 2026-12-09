@@ -146,6 +146,9 @@ pub struct PlayRequest {
     pub start: usize,
     pub end: usize,
     pub mode: PlayMode,
+    /// Mix into the voice before the effects (so speech gets the current voice) instead of
+    /// straight onto the sound buses. "To me" still plays it unprocessed in the headphones.
+    pub through_fx: bool,
 }
 
 /// Commands from the UI thread to the audio thread.
@@ -195,6 +198,7 @@ struct Voice {
     looping: bool,
     to_mic: bool,
     to_me: bool,
+    through_fx: bool,
     gain: Smoothed,
     /// Frames left in a fade-out before the voice stops, if stopping.
     fade: Option<u32>,
@@ -220,6 +224,9 @@ pub struct Processor {
     pass_gain: Smoothed,
     /// Fades the virtual mic in/out for private mode, mic live and kill.
     mic_gate: Smoothed,
+    /// "Mic" switch: mutes the microphone itself, so speech through the effects still plays.
+    mic_in_gate: Smoothed,
+    fx_voices: Vec<f32>,
     monitor_delay: DelayLine,
     monitor_delay_raw: DelayLine,
     voices: Vec<Voice>,
@@ -263,6 +270,8 @@ impl Processor {
             monitor_gain: mk(levels.monitor_db),
             pass_gain: mk(levels.passthrough_db),
             mic_gate: mk(0.0),
+            mic_in_gate: mk(0.0),
+            fx_voices: vec![0.0; max_block * 2],
             monitor_delay: DelayLine::new(sample_rate as usize + 1),
             monitor_delay_raw: DelayLine::new(sample_rate as usize + 1),
             voices: Vec::with_capacity(MAX_ACTIVE),
@@ -303,6 +312,7 @@ impl Processor {
 
     fn apply_flags(&mut self) {
         self.mic_gate.set(gate_target(&self.flags, self.loop_test.is_some()));
+        self.mic_in_gate.set(if self.flags.mic_live { 1.0 } else { 0.0 });
     }
 
     fn apply_levels(&mut self) {
@@ -444,6 +454,7 @@ impl Processor {
             looping: req.looping,
             to_mic: req.to_mic,
             to_me: req.to_me,
+            through_fx: req.through_fx,
             gain,
             fade: None,
             started_at: self.frame_counter,
@@ -484,7 +495,7 @@ impl Processor {
         let mut in_peak = 0.0f32;
         for (i, &x) in mic.iter().enumerate() {
             in_peak = in_peak.max(x.abs());
-            raw[i] = x * self.input_gain.next();
+            raw[i] = x * self.input_gain.next() * self.mic_in_gate.next();
         }
         if let Some(tap) = self.mic_tap.as_mut() {
             let _ = tap.push_partial_slice(mic);
@@ -519,6 +530,32 @@ impl Processor {
             self.mic_gate.set(gate_target(&self.flags, false));
         }
 
+        // Sounds that go through the effects (speech) join the voice here.
+        let sfx_mic = &mut self.sfx_mic[..n * 2];
+        let sfx_me = &mut self.sfx_me[..n * 2];
+        sfx_mic.fill(0.0);
+        sfx_me.fill(0.0);
+        if self.voices.iter().any(|v| v.through_fx) {
+            let fx = &mut self.fx_voices[..n * 2];
+            fx.fill(0.0);
+            let mut i = 0;
+            while i < self.voices.len() {
+                if !self.voices[i].through_fx {
+                    i += 1;
+                    continue;
+                }
+                if mix_voice(&mut self.voices[i], fx, sfx_me) {
+                    let v = self.voices.swap_remove(i);
+                    ret(Returned::Sound(v.data));
+                } else {
+                    i += 1;
+                }
+            }
+            for (f, s) in raw.iter_mut().enumerate() {
+                *s += 0.5 * (fx[f * 2] + fx[f * 2 + 1]);
+            }
+        }
+
         // 2. Effects.
         wet.copy_from_slice(raw);
         if self.flags.voice_fx {
@@ -533,12 +570,12 @@ impl Processor {
         }
 
         // 3. Sounds.
-        let sfx_mic = &mut self.sfx_mic[..n * 2];
-        let sfx_me = &mut self.sfx_me[..n * 2];
-        sfx_mic.fill(0.0);
-        sfx_me.fill(0.0);
         let mut i = 0;
         while i < self.voices.len() {
+            if self.voices[i].through_fx {
+                i += 1;
+                continue;
+            }
             let finished = mix_voice(&mut self.voices[i], sfx_mic, sfx_me);
             if finished {
                 let v = self.voices.swap_remove(i);
@@ -594,7 +631,8 @@ impl Processor {
         let delay = (self.levels.monitor_delay_ms * 0.001 * self.sample_rate).max(0.0);
         // Mic off mutes your voice everywhere, your own headphones included.
         // (Private mode is the opposite: only you hear it.)
-        let hear = self.flags.hear_myself && self.flags.mic_live && !killed;
+        // (Mic off already silences your voice at the input, so you don't hear it either.)
+        let hear = self.flags.hear_myself && !killed;
         let testing = self.loop_test.is_some();
         let mut mon_peak = 0.0f32;
         for f in 0..n {
@@ -689,7 +727,7 @@ impl Processor {
 
 /// Whether the virtual mic should be open.
 fn gate_target(flags: &Flags, loop_test: bool) -> f32 {
-    let open = flags.mic_live && !flags.private && !flags.killed && !loop_test;
+    let open = !flags.private && !flags.killed && !loop_test;
     if open { 1.0 } else { 0.0 }
 }
 
@@ -806,6 +844,7 @@ mod tests {
             start: 0,
             end: 0,
             mode: PlayMode::Restart,
+            through_fx: false,
         };
         p.handle(EngineCmd::Play(Box::new(req)), &mut |_| {});
         let mic = vec![0.0f32; 512];
@@ -834,6 +873,7 @@ mod tests {
             start: 0,
             end: 0,
             mode: PlayMode::Toggle,
+            through_fx: false,
         };
         p.handle(EngineCmd::Play(Box::new(req.clone())), &mut |_| {});
         run(&mut p, &stats, &[0.0; 256]);
@@ -884,6 +924,36 @@ mod tests {
         p.process(&mic, Some(&pass), &mut out, &mut mon, &stats, &mut |_| {});
         assert!(mon[3000].abs() < 1e-3, "{}", mon[3000]);
         assert!((out[3000] - 0.3).abs() < 1e-3);
+    }
+
+    #[test]
+    fn speech_goes_through_the_effects_even_with_the_mic_off() {
+        use crate::chain::{Chain, ChainSpec};
+        use crate::dsp::{ModuleFactory, ModuleSpec};
+        let stats = Stats::default();
+        let mut p = Processor::new(48_000.0, 256);
+        // A voice that halves the level, so we can tell processed from unprocessed.
+        let spec = ChainSpec::new("Half").with(ModuleSpec::new("gain").with("gain", -6.0206));
+        let (chain, _) = Chain::build(&spec, &ModuleFactory::new(), 48_000.0, 256);
+        p.handle(EngineCmd::SetChain(ChainSlot::Voice, Box::new(chain)), &mut |_| {});
+        p.handle(EngineCmd::SetFlags(Flags { mic_live: false, ..Flags::default() }), &mut |_| {});
+        let req = PlayRequest {
+            key: 9,
+            data: Arc::new(SoundData::new(vec![0.4; 2 * 48_000], 48_000)),
+            gain_db: 0.0,
+            speed: 1.0,
+            looping: false,
+            to_mic: true,
+            to_me: false,
+            start: 0,
+            end: 0,
+            mode: PlayMode::Restart,
+            through_fx: true,
+        };
+        p.handle(EngineCmd::Play(Box::new(req)), &mut |_| {});
+        // A loud mic that should stay muted.
+        let (out, _, _) = run(&mut p, &stats, &vec![0.9; 4800]);
+        assert!((out[9000] - 0.2).abs() < 0.01, "speech at half level, mic silent: {}", out[9000]);
     }
 
     #[test]

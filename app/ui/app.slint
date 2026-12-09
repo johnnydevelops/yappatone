@@ -127,9 +127,20 @@ component Display inherits Rectangle {
         padding-right: 12px;
         padding-top: 6px;
         padding-bottom: 6px;
-        spacing: 14px;
-        VerticalLayout {
-            width: 290px;
+        spacing: 10px;
+        if AppState.toast != "": Readout {
+            horizontal-stretch: 1;
+            // Don't let a long message widen the display; it wraps instead.
+            preferred-width: 190px;
+            min-width: 100px;
+            text: AppState.toast;
+            color: AppState.toast-error ? Theme.rec : Theme.phosphor;
+            font-size: 14px;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        if AppState.toast == "": VerticalLayout {
+            width: 190px;
             spacing: 2px;
             HorizontalLayout {
                 spacing: 6px;
@@ -146,7 +157,7 @@ component Display inherits Rectangle {
                         text: AppState.voices.length > 0 ? AppState.voices[AppState.current-voice] : "";
                         color: AppState.voice-fx ? Theme.phosphor : Theme.phosphor-dim;
                         font-family: Theme.dots;
-                        font-size: 26px;
+                        font-size: 24px;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -164,12 +175,12 @@ component Display inherits Rectangle {
                     text: !AppState.live ? "no audio" : AppState.private-mode ? "private" : AppState.mic-live ? "on air" : "mic off";
                     color: !AppState.live ? Theme.rec : AppState.private-mode ? Theme.warn : AppState.mic-live ? Theme.on : Theme.phosphor-dim;
                 }
-                if !AppState.voice-fx: Readout { text: "fx bypassed"; color: Theme.warn; }
+                if !AppState.voice-fx: Readout { text: "fx off"; color: Theme.warn; }
                 Rectangle { horizontal-stretch: 1; }
             }
         }
         // Live output.
-        Rectangle {
+        if AppState.toast == "": Rectangle {
             horizontal-stretch: 1;
             changed width => { AppState.scope-width = self.width; }
             changed height => { AppState.scope-height = self.height; }
@@ -194,7 +205,7 @@ component Display inherits Rectangle {
             }
         }
         VerticalLayout {
-            width: 230px;
+            width: 214px;
             spacing: 5px;
             alignment: center;
             HorizontalLayout {
@@ -202,20 +213,14 @@ component Display inherits Rectangle {
                 Readout { text: "mic"; color: Theme.phosphor-dim; width: 30px; }
                 Meter { level: AppState.mic-level; height: 9px; y: (parent.height - self.height) / 2; segments: 20; }
             }
-            if AppState.toast != "": Readout {
-                text: AppState.toast;
-                color: AppState.toast-error ? Theme.rec : Theme.phosphor;
-                font-size: 12px;
-                overflow: elide;
-            }
-            if AppState.toast == "": HorizontalLayout {
-                spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
                 Readout { text: AppState.status-lat; font-size: 12px; }
                 Readout { text: AppState.status-dsp; font-size: 12px; }
                 Readout { text: AppState.status-sfx; font-size: 12px; }
             }
-            if AppState.toast == "": HorizontalLayout {
-                spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
                 Readout { text: AppState.status-buf; font-size: 12px; color: Theme.phosphor-dim; }
                 Readout { text: AppState.status-ram; font-size: 12px; color: Theme.phosphor-dim; }
             }
@@ -274,6 +279,9 @@ export component AppWindow inherits Window {
                 }
                 Display {
                     horizontal-stretch: 1;
+                    // Same size whatever it shows; the space left over decides its width.
+                    preferred-width: 400px;
+                    min-width: 400px;
                     open-voices => { voices-popup.show(); }
                 }
                 // Switches.
@@ -297,7 +305,7 @@ export component AppWindow inherits Window {
                             clicked => { AppState.toggle-mic-live(); }
                         }
                         hear-key := Key {
-                            text: AppState.private-mode ? "Hear me (private)" : "Hear me";
+                            text: AppState.private-mode ? "Private" : "Hear myself";
                             led: true;
                             checked: AppState.hear-myself;
                             tooltip: "Right-click for options";
@@ -306,7 +314,7 @@ export component AppWindow inherits Window {
                         }
                         IconKey {
                             icon: @image-url("../assets/icons/chevron-down.svg");
-                            tooltip: "Listen to Self options";
+                            tooltip: "Hear myself options";
                             clicked => { listen-popup.show(); }
                         }
                     }
@@ -389,7 +397,7 @@ export component AppWindow inherits Window {
                 alignment: center;
                 Text { text: "Press a key or combination"; color: Theme.text; font-size: Theme.size-title; font-weight: 600; horizontal-alignment: center; }
                 Text { text: "for " + CommandsState.capture-for; color: Theme.text-dim; horizontal-alignment: center; overflow: elide; }
-                Text { text: "Esc cancels."; color: Theme.text-faint; horizontal-alignment: center; font-size: Theme.size-small; }
+                Text { text: "Esc to cancel"; color: Theme.text-faint; horizontal-alignment: center; font-size: Theme.size-small; }
             }
         }
         fs := FocusScope {
@@ -493,10 +501,10 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 padding: 14px;
                 spacing: 10px;
-                Header { text: "Listen to yourself"; }
+                Header { text: "Hear myself"; }
                 Dropdown {
                     label: "Hear";
-                    choices: ["Your voice with effects", "Your raw mic", "Both: raw left, effects right"];
+                    choices: ["With effects", "Without effects", "Both, side by side"];
                     current: AppState.monitor-source;
                     selected(i) => { AppState.set-monitor-source(i); }
                 }
@@ -511,7 +519,7 @@ export component AppWindow inherits Window {
                     begin-edit => { AppState.begin-edit(); }
                 }
                 Check {
-                    text: "Private mode (only you hear yourself)";
+                    text: "Private mode";
                     checked: AppState.private-mode;
                     toggled(on) => { AppState.set-private(on); }
                 }
@@ -521,7 +529,7 @@ export component AppWindow inherits Window {
                     toggled(on) => { AppState.set-feedback-guard(on); }
                 }
                 if AppState.monitor-is-speaker: Text {
-                    text: "Looks like speakers: use headphones";
+                    text: "This looks like speakers. Use headphones to avoid feedback.";
                     color: Theme.warn;
                     font-size: Theme.size-small;
                     wrap: word-wrap;
@@ -551,6 +559,27 @@ export component AppWindow inherits Window {
             color: Theme.text;
             font-size: Theme.size-small;
             wrap: word-wrap;
+        }
+    }
+}
+
+// Shown when Yappatone is started while it's already running.
+export component AlreadyRunning inherits Window {
+    title: "Yappatone";
+    icon: @image-url("../assets/icons/audio-waveform.svg");
+    width: 340px;
+    height: 130px;
+    background: Theme.casing;
+    default-font-family: Theme.font;
+    default-font-size: Theme.size;
+    callback ok();
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+        Text { text: "Yappatone is already running"; color: Theme.text; font-size: Theme.size-title; font-weight: 600; }
+        HorizontalLayout {
+            alignment: end;
+            Key { bone: true; text: "OK"; clicked => { root.ok(); } }
         }
     }
 }

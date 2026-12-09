@@ -20,7 +20,7 @@ They nest: `(switch|change) to [the] (demon|evil) voice`. Yappatone only listens
 ## Listening modes
 
 - **All the time**: any phrase works whenever you say it.
-- **While holding a key**: choose a key; commands are only heard while you hold it.
+- **While holding a key**: commands are only heard while you hold the key you choose.
 - **After a wake word**: start with the wake word, for example "computer, play airhorn".
 
 ## Actions

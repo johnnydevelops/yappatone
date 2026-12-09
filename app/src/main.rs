@@ -41,11 +41,31 @@ fn main() -> anyhow::Result<()> {
         }
         default_hook(info);
     }));
+    // One Yappatone at a time: a second start asks the first to show itself, then says so.
+    let paths = settings::Paths::detect();
+    let _ = paths.ensure();
+    let _instance_lock = match single_instance(&paths) {
+        Some(lock) => lock,
+        None => {
+            let dialog = AlreadyRunning::new()?;
+            #[cfg(target_os = "linux")]
+            let _ = slint::set_xdg_app_id(desktop::APP_ID);
+            dialog.on_ok(|| {
+                let _ = slint::quit_event_loop();
+            });
+            dialog.run()?;
+            return Ok(());
+        }
+    };
+
     // Before hotkeys start: the desktop portal checks Yappatone's app id against this entry.
     if std::env::var_os("YAPPATONE_SNAPSHOT").is_none() {
         desktop::ensure_entry();
     }
     let ui = AppWindow::new()?;
+    // On Wayland the window's icon comes from the desktop entry with this id.
+    #[cfg(target_os = "linux")]
+    let _ = slint::set_xdg_app_id(desktop::APP_ID);
     let app = app::App::new(&ui);
 
     let timer = slint::Timer::default();
@@ -67,6 +87,9 @@ fn main() -> anyhow::Result<()> {
         // Screenshot staging: select the first sound / open it in the editor.
         if std::env::var_os("YAPPATONE_SNAPSHOT_SELECT").is_some() {
             app.borrow_mut().demo_select_first(std::env::var_os("YAPPATONE_SNAPSHOT_EDITOR").is_some());
+        }
+        if let Ok(msg) = std::env::var("YAPPATONE_SNAPSHOT_TOAST") {
+            app.borrow_mut().toast(&msg, false);
         }
         if let Ok(text) = std::env::var("YAPPATONE_SNAPSHOT_TEXT") {
             ui.global::<SpeakState>().set_text(text.into());
@@ -137,4 +160,21 @@ fn save_snapshot(ui: &AppWindow, path: &std::path::Path) -> anyhow::Result<()> {
     enc.write_header()?.write_image_data(buf.as_bytes())?;
     log::info!("saved snapshot to {}", path.display());
     Ok(())
+}
+
+/// Take the instance lock, or ask the running Yappatone to show its window and return `None`.
+fn single_instance(paths: &settings::Paths) -> Option<std::fs::File> {
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(paths.lock_file()).ok()?;
+    match lock.try_lock() {
+        Ok(()) => Some(lock),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            let _ = std::fs::write(paths.show_request_file(), b"");
+            None
+        }
+        // Locking isn't supported here (some network filesystems): don't block starting.
+        Err(std::fs::TryLockError::Error(e)) => {
+            log::warn!("couldn't check for another Yappatone: {e}");
+            Some(lock)
+        }
+    }
 }

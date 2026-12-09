@@ -53,9 +53,7 @@ pub fn key_code(name: &str) -> anyhow::Result<&'static str> {
 }
 
 /// How to make uinput usable without root.
-pub const UINPUT_HELP: &str = "Pressing keys on this desktop needs access to /dev/uinput. Create \
-    /etc/udev/rules.d/60-yappatone-uinput.rules containing\n  KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\"\n\
-    then run `sudo udevadm control --reload && sudo udevadm trigger`, and make sure you're in the input group.";
+pub const UINPUT_HELP: &str = "Pressing keys needs access to /dev/uinput. See docs/voice-commands.md.";
 
 /// The best injector for this system.
 pub fn auto_injector() -> anyhow::Result<Box<dyn InputInjector>> {

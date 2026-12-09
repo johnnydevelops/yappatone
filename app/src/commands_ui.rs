@@ -305,14 +305,15 @@ impl App {
         };
         match backend {
             Ok((backend, rx)) => {
-                self.cmds.backend_name = backend.name().to_string();
+                // Only worth showing when hotkeys don't work.
+                self.cmds.backend_name.clear();
                 self.cmds.hotkeys = Some(backend);
                 self.cmds.hotkey_rx = Some(rx);
             }
             Err(_) if std::env::var_os("YAPPATONE_SNAPSHOT").is_some() => self.cmds.backend_name.clear(),
             Err(e) => {
                 log::warn!("global hotkeys: {e:#}");
-                self.cmds.backend_name = format!("unavailable ({e})");
+                self.cmds.backend_name = format!("Global hotkeys aren't available. {e}");
             }
         }
         self.register_hotkeys();
@@ -425,7 +426,7 @@ impl App {
         }
         self.cmds.bindings = bindings;
         for e in errors {
-            self.cmd_log(&format!("Hotkey problem: {e}"), 2);
+            self.cmd_log(&format!("Couldn't set a hotkey. {e}"), 2);
         }
     }
 
@@ -514,7 +515,7 @@ impl App {
             Ok(l) if self.settings.listen.enabled => {
                 *self.cmds.listener_slot.lock().unwrap() = Some(l.clone());
                 self.cmds.listener = Some(l);
-                self.cmds.status = "Listening.".into();
+                self.cmds.status = "Listening".into();
             }
             Ok(_) => {}
             Err(e) => {
@@ -528,7 +529,7 @@ impl App {
     fn stop_listener(&mut self) {
         *self.cmds.listener_slot.lock().unwrap() = None;
         self.cmds.listener = None;
-        self.cmds.status = "Not listening.".into();
+        self.cmds.status = "Not listening".into();
     }
 
     /// Feed the engine's raw mic into the recognizer (call after every engine start).
@@ -598,7 +599,7 @@ impl App {
         match result {
             Ok(()) => {
                 self.cmds.status = "Ready".into();
-                self.toast("Speech recognition installed.", false);
+                self.toast("Speech recognition installed", false);
             }
             Err(e) => self.cmds.status = format!("Download failed: {e}"),
         }
@@ -645,7 +646,7 @@ impl App {
                 match self.doc.presets.iter().position(|p| p.name.eq_ignore_ascii_case(voice.trim())) {
                     Some(i) => {
                         self.select_preset(i);
-                        self.toast(&format!("Voice: {}", self.doc.presets[i].name), false);
+                        self.toast(&format!("Switched to {}", self.doc.presets[i].name), false);
                     }
                     None => self.cmd_log(&format!("No voice called \"{voice}\""), 2),
                 }
@@ -901,7 +902,7 @@ impl App {
             } else if n == 0 {
                 "[optional] and (this|that) are allowed".into()
             } else {
-                format!("{n} way(s) to say it")
+                format!("{} to say it", crate::util::count(n, "way"))
             };
             s.set_phrase_preview(preview.into());
         }

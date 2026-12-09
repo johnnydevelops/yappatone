@@ -47,7 +47,7 @@ mod imp {
         let out = Command::new("pactl")
             .args(args)
             .output()
-            .map_err(|e| anyhow::anyhow!("couldn't run pactl ({e}). Install pulseaudio-utils (or pipewire-pulse)."))?;
+            .map_err(|e| anyhow::anyhow!("couldn't run pactl ({e}). Install pulseaudio-utils or pipewire-pulse."))?;
         if !out.status.success() {
             anyhow::bail!("pactl {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
         }

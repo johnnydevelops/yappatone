@@ -19,6 +19,32 @@ use super::SoundData;
 /// File extensions the soundboard accepts.
 pub const EXTENSIONS: &[&str] = &["wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "opus", "aiff", "aif", "webm", "mka", "mkv", "mp4", "caf"];
 
+/// Audio-only formats, for synced folders (video containers are left out there).
+pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "opus", "aiff", "aif", "caf"];
+
+/// Duration and codec from the file's headers, without decoding (fast, even for huge files).
+pub fn probe(path: &Path) -> anyhow::Result<(Option<f32>, String)> {
+    let file = File::open(path)?;
+    let ext = path.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase());
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(e) = &ext {
+        hint.with_extension(e);
+    }
+    let probed = symphonia::default::get_probe().format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())?;
+    let track = probed.format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).ok_or_else(|| anyhow!("no audio track"))?;
+    let p = &track.codec_params;
+    let duration = match (p.n_frames, p.sample_rate) {
+        (Some(n), Some(r)) if r > 0 => Some(n as f32 / r as f32),
+        _ => None,
+    };
+    let codec = symphonia::default::get_codecs()
+        .get_codec(p.codec)
+        .map(|d| friendly_codec(d.short_name, ext.as_deref()))
+        .unwrap_or_else(|| ext.unwrap_or_default());
+    Ok((duration, codec))
+}
+
 /// A decoded file plus what it was.
 #[derive(Debug, Clone)]
 pub struct Decoded {

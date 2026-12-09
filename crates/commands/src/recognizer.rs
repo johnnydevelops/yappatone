@@ -134,7 +134,7 @@ impl Vosk {
     pub fn load(lib: Option<&Path>, search_dirs: &[PathBuf], model_dir: &Path) -> anyhow::Result<Self> {
         let path = find_library(lib, search_dirs).unwrap_or_else(|| PathBuf::from(LIB_NAME));
         let api = Arc::new(Api::load(&path).with_context(|| {
-            format!("the speech recognizer ({LIB_NAME}) couldn't be loaded; download it from Setup or put it next to Yappatone")
+            format!("the speech recognizer ({LIB_NAME}) couldn't be loaded. Download it on the Commands page.")
         })?);
         if !model_dir.join("am").exists() && !model_dir.join("conf").exists() {
             bail!("{} doesn't look like a Vosk model folder", model_dir.display());

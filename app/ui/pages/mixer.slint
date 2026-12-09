@@ -85,7 +85,7 @@ export component MixerPage inherits Rectangle {
                 spacing: 10px;
                 HorizontalLayout {
                     Header { text: "App audio"; horizontal-stretch: 1; }
-                    IconKey { icon: @image-url("../../assets/icons/refresh-cw.svg"); tooltip: "Look for apps again"; enabled: MixerState.pass-supported; clicked => { MixerState.refresh-apps(); } }
+                    IconKey { icon: @image-url("../../assets/icons/refresh-cw.svg"); tooltip: "Refresh"; enabled: MixerState.pass-supported; clicked => { MixerState.refresh-apps(); } }
                 }
                 if !MixerState.pass-supported: Text {
                     text: "Not available on this system yet";
@@ -95,7 +95,7 @@ export component MixerPage inherits Rectangle {
                 if MixerState.pass-supported: HorizontalLayout {
                     spacing: 6px;
                     Key { text: "To mic"; led: true; checked: MixerState.pass-to-mic; clicked => { MixerState.toggle-pass-mic(); } }
-                    if MixerState.pass-moves-apps: Key { text: "To me"; led: true; checked: MixerState.pass-to-me; tooltip: "Hear passed-through apps yourself"; clicked => { MixerState.toggle-pass-me(); } }
+                    if MixerState.pass-moves-apps: Key { text: "To me"; led: true; checked: MixerState.pass-to-me; tooltip: "Hear these apps yourself"; clicked => { MixerState.toggle-pass-me(); } }
                     Rectangle { horizontal-stretch: 1; }
                 }
                 if MixerState.pass-supported && MixerState.apps.length == 0: Text {

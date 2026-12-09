@@ -243,7 +243,7 @@ pub fn install_opensapi4(tools: &Path, progress: Progress, cancel: &AtomicBool) 
         let expected = sums.lines().find(|l| l.ends_with(&asset.name)).and_then(|l| l.split_whitespace().next());
         match expected {
             Some(h) if h.eq_ignore_ascii_case(&sha256_hex(&data)) => {}
-            Some(_) => bail!("the OpenSAPI4 download is damaged (checksum mismatch); try again"),
+            Some(_) => bail!("the OpenSAPI4 download was damaged. Try again."),
             None => log::warn!("no checksum listed for {}", asset.name),
         }
     }
@@ -391,7 +391,7 @@ pub fn install_piper_voice(voice: &PiperVoice, voices_dir: &Path, progress: Prog
         let name = Path::new(path).file_name().ok_or_else(|| anyhow!("bad catalog path {path}"))?;
         let data = download(&format!("{PIPER_VOICES}/{path}"), progress, cancel)?;
         if !md5_hex(&data).eq_ignore_ascii_case(md5) {
-            bail!("the download of {} is damaged (checksum mismatch); try again", voice.key);
+            bail!("the download of {} was damaged. Try again.", voice.key);
         }
         fs::write(voices_dir.join(name), data)?;
     }

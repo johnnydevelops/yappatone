@@ -50,6 +50,14 @@ impl Paths {
     pub fn clips_dir(&self) -> PathBuf {
         self.root.join("sounds").join("clips")
     }
+    /// Held while Yappatone runs, so only one copy runs at a time.
+    pub fn lock_file(&self) -> PathBuf {
+        self.root.join("yappatone.lock")
+    }
+    /// A second start creates this to ask the running copy to show its window.
+    pub fn show_request_file(&self) -> PathBuf {
+        self.root.join("show-window")
+    }
     pub fn commands_file(&self) -> PathBuf {
         self.root.join("commands.json")
     }
@@ -136,11 +144,13 @@ pub struct SpeakPrefs {
     pub params: std::collections::HashMap<String, std::collections::BTreeMap<String, f32>>,
     pub to_mic: bool,
     pub to_me: bool,
+    /// Speech goes through the current voice's effects.
+    pub through_fx: bool,
 }
 
 impl Default for SpeakPrefs {
     fn default() -> Self {
-        Self { engine: "gtts".into(), voices: Default::default(), params: Default::default(), to_mic: true, to_me: true }
+        Self { engine: "gtts".into(), voices: Default::default(), params: Default::default(), to_mic: true, to_me: true, through_fx: true }
     }
 }
 

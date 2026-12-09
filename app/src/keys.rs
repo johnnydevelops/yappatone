@@ -10,20 +10,20 @@ use crate::*;
 
 /// (id, name, what it does). The id is what's saved in settings.
 pub const APP_KEYS: &[(&str, &str, &str)] = &[
-    ("stop_sounds", "Stop all sounds", "Stops every sound and speech that's playing"),
+    ("stop_sounds", "Stop sounds", "Stops every sound and speech that's playing"),
     ("toggle_mic", "Mic on/off", "Mutes or unmutes your voice"),
     ("push_to_talk", "Push to talk", "Your mic is on only while you hold the key"),
     ("push_to_mute", "Push to mute", "Your mic is off while you hold the key"),
     ("toggle_fx", "Voice FX on/off", "Switches the voice effects on or off"),
     ("next_voice", "Next voice", "Switches to the next voice in the list"),
     ("prev_voice", "Previous voice", "Switches to the previous voice in the list"),
-    ("toggle_hear", "Hear me on/off", "Listen to yourself in your headphones"),
+    ("toggle_hear", "Hear myself on/off", "Listen to yourself in your headphones"),
     ("toggle_private", "Private mode on/off", "Only you hear your voice"),
     ("save_clip", "Save last 30 s", "Keeps the last 30 seconds of your mic as a sound"),
     ("stop_speech", "Stop speaking", "Stops text to speech"),
     ("speak_box", "Speak the text box", "Says what's typed on the Speak page"),
     ("toggle_listening", "Voice commands on/off", "Starts or stops listening for voice commands"),
-    ("show_window", "Show or hide Yappatone", "Brings the window up, or hides it to the tray"),
+    ("show_window", "Show or hide the window", "Brings the window up, or hides it to the tray"),
     ("panic", "Panic", "Mutes your mic, stops all sounds and clears effect tails"),
 ];
 
@@ -59,7 +59,7 @@ impl App {
                 let i = if id == "next_voice" { (self.doc.current + 1) % n } else { (self.doc.current + n - 1) % n };
                 self.select_preset(i);
                 let name = self.doc.presets[i].name.clone();
-                self.toast(&format!("Voice: {name}"), false);
+                self.toast(&format!("Switched to {name}"), false);
             }
             "save_clip" => self.save_clip(),
             "stop_speech" => self.ui().global::<SpeakState>().invoke_stop(),
@@ -93,7 +93,7 @@ impl App {
                     .as_ref()
                     .map(|h| {
                         let others: Vec<String> = uses.iter().filter(|(l, owner)| *l == h.label() && owner != name).map(|(_, o)| o.clone()).collect();
-                        if others.is_empty() { String::new() } else { format!("Also used by {}", others.join(", ")) }
+                        if others.is_empty() { String::new() } else { format!("Also used by {}", others.join(" and ")) }
                     })
                     .unwrap_or_default();
                 KeyRow {

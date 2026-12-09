@@ -15,6 +15,11 @@ export struct ParamItem {
     choices: [string],
     // Index into choices (choice kind).
     index: int,
+    // For typing a value: the value as a plain number, and the range.
+    edit-text: string,
+    min: float,
+    max: float,
+    log: bool,
 }
 
 // A dropdown on a key: shows the current choice and opens a list on click.
@@ -202,18 +207,53 @@ export component ValueField inherits Rectangle {
         }
     }
 
+    // Typing a value: a single click (no drag) turns the field into a text box.
+    property <bool> typing: false;
+    property <bool> moved-far: false;
+    click-timer := Timer {
+        // Long enough for a double-click to reset instead.
+        interval: 260ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.start-typing();
+        }
+    }
+    function start-typing() {
+        input.text = root.param.edit-text;
+        root.typing = true;
+        input.focus();
+        input.select-all();
+    }
+    function finish-typing(apply: bool) {
+        if (!root.typing) { return; }
+        root.typing = false;
+        if (apply && input.text.is-float() && root.param.max > root.param.min) {
+            let v = clamp(input.text.to-float(), root.param.min, root.param.max);
+            let n = root.param.log && root.param.min > 0
+                ? Math.log(v / root.param.min, root.param.max / root.param.min)
+                : (v - root.param.min) / (root.param.max - root.param.min);
+            root.begin-edit();
+            root.changed(clamp(n, 0, 1));
+            root.end-edit();
+        }
+    }
+
     ta := TouchArea {
-        enabled: root.param.kind != ParamKind.choice;
+        enabled: root.param.kind != ParamKind.choice && !root.typing;
         mouse-cursor: root.param.kind == ParamKind.toggle ? pointer : ew-resize;
         pointer-event(e) => {
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                 root.start-norm = root.param.norm;
                 root.dragging = root.param.kind != ParamKind.toggle;
+                root.moved-far = false;
                 root.begin-edit();
             }
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
                 if (root.param.kind == ParamKind.toggle) {
                     root.changed(root.param.norm >= 0.5 ? 0 : 1);
+                } else if (!root.moved-far && root.numeric) {
+                    click-timer.restart();
                 }
                 root.dragging = false;
                 root.end-edit();
@@ -221,11 +261,18 @@ export component ValueField inherits Rectangle {
         }
         moved => {
             if (root.dragging) {
-                // Dragging across the full width covers the full range; scroll for fine steps.
-                root.changed(clamp(root.start-norm + (self.mouse-x - self.pressed-x) / max(root.width, 1px), 0, 1));
+                // Small jitter during a click doesn't count as a drag.
+                if (abs(self.mouse-x - self.pressed-x) > 3px) {
+                    root.moved-far = true;
+                }
+                if (root.moved-far) {
+                    // Dragging across the full width covers the full range; scroll for fine steps.
+                    root.changed(clamp(root.start-norm + (self.mouse-x - self.pressed-x) / max(root.width, 1px), 0, 1));
+                }
             }
         }
         double-clicked => {
+            click-timer.stop();
             root.begin-edit();
             root.changed(root.param.default-norm);
             root.end-edit();
@@ -236,6 +283,44 @@ export component ValueField inherits Rectangle {
             root.changed(clamp(root.param.norm + (e.delta-y > 0 ? 0.01 : -0.01), 0, 1));
             root.end-edit();
             return accept;
+        }
+    }
+
+    if root.typing: Rectangle {
+        background: Theme.casing-deep;
+        border-radius: Theme.r-groove;
+        border-width: 1px;
+        border-color: root.accent;
+    }
+    FocusScope {
+        x: 9px;
+        width: root.width - 18px;
+        height: root.height;
+        visible: root.typing;
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.finish-typing(false);
+                return accept;
+            }
+            return reject;
+        }
+        input := TextInput {
+            width: parent.width;
+            height: parent.height;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            color: Theme.text;
+            font-size: Theme.size;
+            font-weight: 600;
+            single-line: true;
+            input-type: decimal;
+            selection-background-color: Theme.phosphor-dim;
+            accepted => { root.finish-typing(true); }
+            changed has-focus => {
+                if (!self.has-focus) {
+                    root.finish-typing(true);
+                }
+            }
         }
     }
 }

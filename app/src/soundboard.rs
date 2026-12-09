@@ -47,9 +47,15 @@ pub struct Board {
     pub editor: Option<EditorState>,
     pub dirty: bool,
     pub loading: usize,
-    /// Synced-folder files being read right now.
-    pub syncing: HashSet<PathBuf>,
+    /// Synced-folder sounds being analysed or decoded right now.
+    pub analysing: HashSet<String>,
+    pub decoding: HashSet<String>,
     pub last_sync: Option<std::time::Instant>,
+    /// Batch grid refreshes while many sounds are being analysed.
+    pub refresh_pending: bool,
+    pub last_refresh: Option<std::time::Instant>,
+    /// Folder sounds kept in memory, most recently played last.
+    pub recent_external: Vec<String>,
 }
 
 pub struct EditorState {
@@ -117,7 +123,8 @@ impl App {
             .library
             .sounds
             .iter()
-            .filter(|e| !self.board.cache.contains_key(&e.id))
+            // Folder sounds are decoded when first played, not all up front.
+            .filter(|e| e.external.is_none() && !self.board.cache.contains_key(&e.id))
             .map(|e| (e.id.clone(), self.board.library.path_of(e)))
             .collect();
         if todo.is_empty() {
@@ -196,7 +203,7 @@ impl App {
         s.set_providers(ModelRc::new(VecModel::from(online::PROVIDERS.iter().map(|p| SharedString::from(*p)).collect::<Vec<_>>())));
         s.set_selected_count(self.board.selected.len() as i32);
         s.set_busy(self.board.loading > 0);
-        s.set_busy_text(format!("Loading {} sound(s)…", self.board.loading).into());
+        s.set_busy_text(format!("Loading {}…", crate::util::count(self.board.loading, "sound")).into());
         self.refresh_inspector();
     }
 
@@ -285,6 +292,12 @@ impl App {
         }
         self.editor_check_external();
         self.sync_folders();
+        // Many sounds can finish analysing at once: refresh the grid a few times a second at most.
+        if self.board.refresh_pending && self.board.last_refresh.is_none_or(|t| t.elapsed() > std::time::Duration::from_millis(300)) {
+            self.board.refresh_pending = false;
+            self.board.last_refresh = Some(std::time::Instant::now());
+            self.refresh_board();
+        }
         if self.board.dirty {
             self.board.dirty = false;
             self.board_save();
@@ -314,9 +327,17 @@ impl App {
     pub(crate) fn play_sound(&mut self, id: &str, preview: bool) {
         let Some(e) = self.board.library.get(id).cloned() else { return };
         let Some(data) = self.board.cache.get(id).cloned() else {
-            self.toast(&format!("\"{}\" is still loading.", e.name), false);
+            if e.external.is_some() {
+                self.decode_and_play(id, preview);
+            } else {
+                self.toast(&format!("\"{}\" is still loading", e.name), false);
+            }
             return;
         };
+        if e.external.is_some() {
+            self.board.recent_external.retain(|x| x != id);
+            self.board.recent_external.push(id.to_string());
+        }
         let (start, end) = e.trim_frames(data.sample_rate, data.len_frames());
         self.audio.send(EngineCmd::Play(Box::new(PlayRequest {
             key: if preview { e.key() ^ PREVIEW_SALT } else { e.key() },
@@ -329,6 +350,7 @@ impl App {
             start,
             end,
             mode: if preview { PlayMode::Restart } else { e.mode },
+            through_fx: false,
         })));
     }
 
@@ -337,7 +359,7 @@ impl App {
     }
 
     /// Play arbitrary audio (TTS, previews) with a fixed key.
-    pub(crate) fn play_data(&mut self, key: u64, data: Arc<SoundData>, to_mic: bool, to_me: bool) {
+    pub(crate) fn play_data(&mut self, key: u64, data: Arc<SoundData>, to_mic: bool, to_me: bool, through_fx: bool) {
         let end = data.len_frames();
         self.audio.send(EngineCmd::Play(Box::new(PlayRequest {
             key,
@@ -350,6 +372,7 @@ impl App {
             start: 0,
             end,
             mode: PlayMode::Restart,
+            through_fx,
         })));
     }
 
@@ -374,7 +397,6 @@ impl App {
             return;
         }
         self.board.last_sync = Some(std::time::Instant::now());
-        let rate = self.audio.sample_rate() as u32;
         let mut changed = false;
         for folder in self.board.library.folders.clone() {
             let plan = self.board.library.sync_plan(&folder);
@@ -385,48 +407,104 @@ impl App {
                 self.board.selected.retain(|s| s != id);
                 changed = true;
             }
-            let todo: Vec<PathBuf> = plan
-                .add
-                .into_iter()
-                .chain(plan.reload.into_iter().map(|(_, p)| p))
-                .filter(|p| !self.board.syncing.contains(p))
-                .collect();
-            if todo.is_empty() {
-                continue;
+            // New files show up at once; their details are read in the background.
+            for path in &plan.add {
+                self.board.library.add_external_stub(path, &folder.tab);
+                changed = true;
             }
-            self.board.syncing.extend(todo.iter().cloned());
-            let tab = folder.tab.clone();
-            self.spawn(move |tx| {
-                for path in todo {
-                    let result = decode::decode_file(&path, Some(rate)).map_err(|e| format!("{e:#}"));
-                    if tx.send(Work::FolderDecoded { path, tab: tab.clone(), result }).is_err() {
-                        break;
-                    }
+            for (id, path) in &plan.reload {
+                if let Some(e) = self.board.library.get_mut(id) {
+                    e.analysed = false;
+                    e.stamp = yappatone_core::sounds::library::file_stamp(path);
                 }
-            });
+                self.board.cache.remove(id);
+                changed = true;
+            }
         }
         if changed {
             self.board.dirty = true;
             self.refresh_board();
             self.commands_changed();
         }
+        self.analyse_pending();
     }
 
-    pub(crate) fn on_folder_decoded(&mut self, path: PathBuf, tab: String, result: Result<Decoded, String>) {
-        self.board.syncing.remove(&path);
-        // The folder may have been unsynced meanwhile.
-        if self.board.library.folder_of_tab(&tab).is_none() {
+    /// Read duration, waveform and loudness of folder sounds that don't have them yet,
+    /// on a few threads at once.
+    fn analyse_pending(&mut self) {
+        let todo: Vec<(String, PathBuf)> = self
+            .board
+            .library
+            .sounds
+            .iter()
+            .filter(|e| !e.analysed && !self.board.analysing.contains(&e.id))
+            .filter_map(|e| Some((e.id.clone(), e.external.clone()?)))
+            .collect();
+        if todo.is_empty() {
             return;
         }
+        self.board.analysing.extend(todo.iter().map(|(id, _)| id.clone()));
+        let queue = Arc::new(std::sync::Mutex::new(todo));
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
+        for _ in 0..threads {
+            let queue = queue.clone();
+            self.spawn(move |tx| {
+                while let Some((id, path)) = queue.lock().ok().and_then(|mut q| q.pop()) {
+                    let result = yappatone_core::sounds::library::analyse_file(&path).map_err(|e| format!("{e:#}"));
+                    if tx.send(Work::Analysed { id, result }).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    }
+
+    pub(crate) fn on_analysed(&mut self, id: String, result: Result<yappatone_core::sounds::library::Analysis, String>) {
+        self.board.analysing.remove(&id);
+        let Some(e) = self.board.library.get_mut(&id) else { return };
         match result {
-            Ok(d) => {
-                let e = self.board.library.upsert_external(&path, &tab, &d);
-                self.board.cache.insert(e.id, Arc::new(d.data));
+            Ok(a) => e.apply(a),
+            Err(err) => {
+                log::warn!("couldn't read {}: {err}", e.name);
+                // Don't retry it on every sync.
+                e.analysed = true;
             }
-            Err(e) => log::warn!("skipping {} in a synced folder: {e}", path.display()),
         }
         self.board.dirty = true;
-        self.refresh_board();
+        self.board.refresh_pending = true;
+    }
+
+    /// Decode a folder sound in the background, then play it.
+    fn decode_and_play(&mut self, id: &str, preview: bool) {
+        if !self.board.decoding.insert(id.to_string()) {
+            return;
+        }
+        let Some(path) = self.board.library.get(id).map(|e| self.board.library.path_of(e)) else { return };
+        let rate = self.audio.sample_rate() as u32;
+        let id = id.to_string();
+        self.spawn(move |tx| {
+            let result = decode::decode_file(&path, Some(rate)).map(|d| Arc::new(d.data)).map_err(|e| format!("{e:#}"));
+            let _ = tx.send(Work::PlayReady { id, preview, result });
+        });
+    }
+
+    pub(crate) fn on_play_ready(&mut self, id: String, preview: bool, result: Result<Arc<SoundData>, String>) {
+        self.board.decoding.remove(&id);
+        match result {
+            Ok(data) => {
+                self.board.cache.insert(id.clone(), data);
+                // Keep only the most recently played folder sounds in memory.
+                const KEEP: usize = 24;
+                self.board.recent_external.retain(|x| *x != id);
+                self.board.recent_external.push(id.clone());
+                while self.board.recent_external.len() > KEEP {
+                    let old = self.board.recent_external.remove(0);
+                    self.board.cache.remove(&old);
+                }
+                self.play_sound(&id, preview);
+            }
+            Err(e) => self.toast(&format!("Couldn't play it: {e}"), true),
+        }
     }
 
     // ---------- adding ----------
@@ -484,7 +562,7 @@ impl App {
         };
         let clip = engine.clip();
         if clip.duration_secs() < 0.5 {
-            self.toast("Nothing to save yet.", false);
+            self.toast("Nothing to save yet", false);
             return;
         }
         let name = format!("Clip {}", clock_time());
@@ -580,7 +658,7 @@ impl App {
         }
         self.refresh_board();
         self.refresh_editor();
-        self.toast("Saved.", false);
+        self.toast("Saved", false);
     }
 
     fn editor_external(&mut self) {
@@ -672,7 +750,7 @@ impl App {
             Ok((bytes, d)) => {
                 s.set_online_status("".into());
                 if !add {
-                    self.play_data(ONLINE_KEY, Arc::new(d.data), false, true);
+                    self.play_data(ONLINE_KEY, Arc::new(d.data), false, true, false);
                     return;
                 }
                 // Keep the original file: write it under a readable name, then import it.
@@ -762,7 +840,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
                 a.board.dirty = true;
                 a.sync_folders();
                 a.refresh_board();
-                a.toast(&format!("\"{tab}\" now follows that folder"), false);
+                a.toast(&format!("Syncing {tab}"), false);
             }
             Err(e) => a.toast(&format!("{e:#}"), true),
         }
@@ -781,7 +859,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
             a.board.dirty = true;
             a.refresh_board();
             a.commands_changed();
-            a.toast(&format!("Stopped syncing \"{current}\". Your files weren't touched."), false);
+            a.toast(&format!("Stopped syncing {current}"), false);
             return;
         }
         if a.board.library.tabs.len() <= 1 {
@@ -815,7 +893,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         let tab = a.current_tab_name();
         match a.board.library.import_zip(&path, &tab) {
             Ok(added) => {
-                a.toast(&format!("Added {} sound(s).", added.len()), false);
+                a.toast(&format!("Added {}", crate::util::count(added.len(), "sound")), false);
                 a.board.dirty = true;
                 a.board_preload();
                 a.refresh_board();
@@ -847,7 +925,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         }
         a.board.dirty = true;
         a.refresh_board();
-        a.toast(&format!("Evened out {n} sound(s)"), false);
+        a.toast(&format!("Matched the loudness of {}", crate::util::count(n, "sound")), false);
     });
     on!(s, on_play, app, |a, i| {
         let Some(id) = a.board.visible.get(i as usize).cloned() else { return };
@@ -909,7 +987,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         let ids = a.selected_entries();
         let Some(path) = rfd::FileDialog::new().add_filter("Sound pack", &["zip"]).set_file_name("sounds.zip").save_file() else { return };
         match a.board.library.export_zip(&ids, &path) {
-            Ok(()) => a.toast(&format!("Exported {} sound(s).", ids.len()), false),
+            Ok(()) => a.toast(&format!("Exported {}", crate::util::count(ids.len(), "sound")), false),
             Err(e) => a.toast(&format!("Couldn't export: {e:#}"), true),
         }
     });
@@ -917,7 +995,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         let (external, own): (Vec<String>, Vec<String>) =
             a.selected_entries().into_iter().partition(|id| a.board.library.get(id).is_some_and(|e| e.external.is_some()));
         if !external.is_empty() {
-            a.toast("Synced folder sounds can't be deleted here", false);
+            a.toast("Delete these in their folder instead", false);
         }
         a.board.selected = own;
         for id in a.selected_entries() {
@@ -999,7 +1077,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
     on!(s, on_edit, app, |a| {
         let Some(id) = a.board.selected.last().cloned() else { return };
         let Some(data) = a.board.cache.get(&id).cloned() else {
-            a.toast("Still loading.", false);
+            a.toast("Still loading", false);
             return;
         };
         a.board.editor = Some(EditorState { id, data: (*data).clone(), undo: Vec::new(), sel: (0.0, 0.0), dirty: false, external: None });
@@ -1048,6 +1126,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
             start,
             end,
             mode: PlayMode::Restart,
+            through_fx: false,
         })));
     });
     on!(s, on_editor_save, app, |a, copy| a.editor_save(copy));

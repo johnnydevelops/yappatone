@@ -57,7 +57,7 @@ impl Tray {
         let show = MenuItem::new("Show Yappatone", true, None);
         let mic = CheckMenuItem::new("Mic", true, true, None);
         let fx = CheckMenuItem::new("Voice FX", true, true, None);
-        let hear = CheckMenuItem::new("Hear me", true, false, None);
+        let hear = CheckMenuItem::new("Hear myself", true, false, None);
         let stop = MenuItem::new("Stop sounds", true, None);
         let quit = MenuItem::new("Quit Yappatone", true, None);
         let menu = Menu::new();

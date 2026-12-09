@@ -206,6 +206,17 @@ pub fn random_voice(name: String, factory: &ModuleFactory, rng: &mut impl Rng) -
 
 // ---------- UI models ----------
 
+/// The value as a plain number to type over (no unit, sensible decimals).
+fn edit_text(spec: &ParamSpec, v: f32) -> String {
+    let range = spec.max - spec.min;
+    match spec.kind {
+        CoreKind::Int => format!("{}", v.round() as i64),
+        _ if range > 100.0 => format!("{v:.0}"),
+        _ if range > 4.0 => format!("{v:.1}"),
+        _ => format!("{v:.2}"),
+    }
+}
+
 pub fn param_item(spec: &ParamSpec, value: f32) -> ParamItem {
     let kind = match spec.kind {
         CoreKind::Float => ParamKind::Float,
@@ -221,6 +232,10 @@ pub fn param_item(spec: &ParamSpec, value: f32) -> ParamItem {
         kind,
         choices: ModelRc::new(VecModel::from(spec.choices.iter().map(SharedString::from).collect::<Vec<_>>())),
         index: value.round() as i32,
+        edit_text: edit_text(spec, value).into(),
+        min: spec.min,
+        max: spec.max,
+        log: spec.log,
     }
 }
 

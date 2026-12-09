@@ -22,6 +22,7 @@ export global SpeakState {
     in-out property <string> text;
     in property <bool> to-mic: true;
     in property <bool> to-me: true;
+    in property <bool> through-fx: true;
     in property <bool> busy;
     in property <string> status;
     in property <[SpokenItem]> history;
@@ -42,6 +43,7 @@ export global SpeakState {
     callback stop();
     callback toggle-to-mic();
     callback toggle-to-me();
+    callback toggle-through-fx();
     callback save-sound();
     callback replay(int);
     callback save-history(int);
@@ -189,6 +191,7 @@ export component SpeakPage inherits Rectangle {
                     Key { icon: @image-url("../../assets/icons/square.svg"); text: "Stop"; clicked => { SpeakState.stop(); } }
                     Key { text: "To mic"; led: true; checked: SpeakState.to-mic; clicked => { SpeakState.toggle-to-mic(); } }
                     Key { text: "To me"; led: true; checked: SpeakState.to-me; clicked => { SpeakState.toggle-to-me(); } }
+                    Key { text: "Voice FX"; led: true; checked: SpeakState.through-fx; tooltip: "Speak with the current voice"; clicked => { SpeakState.toggle-through-fx(); } }
                     Text { text: SpeakState.status; color: Theme.text-dim; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                     Key { icon: @image-url("../../assets/icons/save.svg"); text: "Save as sound";  clicked => { SpeakState.save-sound(); } }
                 }

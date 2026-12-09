@@ -125,7 +125,7 @@ component ActionList inherits VerticalLayout {
         }
     }
     if root.items.length == 0: Text {
-        text: "No actions yet.";
+        text: "No actions yet";
         color: Theme.text-faint;
     }
     for a[i] in root.items: Rectangle {
@@ -216,7 +216,7 @@ export component CommandsPage inherits Rectangle {
                     }
                     if CommandsState.mode == 2: Field {
                         text: CommandsState.wake-word;
-                        placeholder: "Wake word, e.g. computer";
+                        placeholder: "Wake word";
                         accepted(t) => { CommandsState.set-wake-word(t); }
                     }
                     Rectangle {
@@ -235,7 +235,7 @@ export component CommandsPage inherits Rectangle {
                             overflow: elide;
                         }
                     }
-                    if CommandsState.hotkey-backend != "": Text { text: "Hotkeys: " + CommandsState.hotkey-backend; color: Theme.text-faint; font-size: Theme.size-small; wrap: word-wrap; }
+                    if CommandsState.hotkey-backend != "": Text { text: CommandsState.hotkey-backend; color: Theme.text-faint; font-size: Theme.size-small; wrap: word-wrap; }
                 }
             }
             Panel {
@@ -361,7 +361,7 @@ export component CommandsPage inherits Rectangle {
                         }
                         if CommandsState.editable: VerticalLayout {
                             spacing: 6px;
-                            Text { text: "Phrases (one per line)"; color: Theme.text; font-weight: 600; }
+                            Text { text: "Phrases, one per line"; color: Theme.text; font-weight: 600; }
                             Rectangle {
                                 height: 84px;
                                 border-radius: 8px;
