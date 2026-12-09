@@ -51,6 +51,8 @@ export global SoundState {
     in property <ParamItem> sel-speed;
     in property <int> sel-mode;
     in property <bool> sel-loop;
+    // The selected sound comes from a synced folder.
+    in property <bool> sel-external;
     in property <bool> sel-to-mic;
     in property <bool> sel-to-me;
     in property <string> sel-hotkey;
@@ -427,6 +429,11 @@ component Inspector inherits Panel {
             IconKey { icon: @image-url("../../assets/icons/headphones.svg"); tooltip: "Preview, only you hear it"; clicked => { SoundState.preview(); } }
             Key { icon: @image-url("../../assets/icons/scissors.svg"); text: "Edit"; clicked => { SoundState.edit(); } }
             IconKey { icon: @image-url("../../assets/icons/refresh-cw.svg"); tooltip: "Replace the file"; clicked => { SoundState.replace(); } }
+            IconKey {
+                icon: @image-url("../../assets/icons/trash-2.svg");
+                tooltip: SoundState.sel-external ? "Delete it in its folder" : "Delete this sound";
+                clicked => { SoundState.delete-selected(); }
+            }
         }
     }
 }

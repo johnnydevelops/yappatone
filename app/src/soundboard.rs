@@ -241,6 +241,7 @@ impl App {
         s.set_sel_speed(param_item(&speed_spec(), e.speed));
         s.set_sel_mode(PlayMode::ALL.iter().position(|m| *m == e.mode).unwrap_or(0) as i32);
         s.set_sel_loop(e.looping);
+        s.set_sel_external(e.external.is_some());
         s.set_sel_to_mic(e.to_mic);
         s.set_sel_to_me(e.to_me);
         s.set_sel_hotkey(e.hotkey.clone().unwrap_or_default().into());
