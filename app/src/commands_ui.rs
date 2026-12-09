@@ -25,6 +25,8 @@ pub enum HotkeyTarget {
     Sound,
     Voice,
     PushToTalk,
+    /// An app action on the Keys page.
+    AppKey(&'static str),
 }
 
 /// What a registered hotkey does.
@@ -34,6 +36,7 @@ enum Binding {
     Sound(String),
     Voice(String),
     PushToTalk,
+    AppKey(&'static str),
 }
 
 const SOUNDS_PROFILE: &str = "Sounds";
@@ -374,6 +377,7 @@ impl App {
         }
         self.register_hotkeys();
         self.refresh_commands();
+        self.refresh_keys();
     }
 
     fn register_hotkeys(&mut self) {
@@ -391,6 +395,11 @@ impl App {
         for (name, hk) in &self.settings.voice_hotkeys {
             if let Ok(hk) = hk.parse::<Hotkey>() {
                 bindings.push((Binding::Voice(name.clone()), hk));
+            }
+        }
+        for (id, hk) in &self.settings.keybinds {
+            if let (Some(id), Ok(hk)) = (crate::keys::app_key(id), hk.parse::<Hotkey>()) {
+                bindings.push((Binding::AppKey(id), hk));
             }
         }
         if self.settings.listen.mode == 1
@@ -418,6 +427,33 @@ impl App {
         for e in errors {
             self.cmd_log(&format!("Hotkey problem: {e}"), 2);
         }
+    }
+
+    /// Every key in use, as (label, what it does), to spot clashes.
+    pub(crate) fn hotkey_uses(&self) -> Vec<(String, String)> {
+        let mut uses = Vec::new();
+        let label = |h: &str| h.parse::<Hotkey>().ok().map(|h| h.label());
+        for c in self.cmds.set.active() {
+            if let Some(h) = &c.hotkey {
+                uses.push((h.label(), format!("command \"{}\"", c.name)));
+            }
+        }
+        for e in &self.board.library.sounds {
+            if let Some(l) = e.hotkey.as_deref().and_then(label) {
+                uses.push((l, format!("sound \"{}\"", e.name)));
+            }
+        }
+        for (name, h) in &self.settings.voice_hotkeys {
+            if let Some(l) = label(h) {
+                uses.push((l, format!("voice \"{name}\"")));
+            }
+        }
+        for (id, h) in &self.settings.keybinds {
+            if let (Some(l), Some((_, name, _))) = (label(h), crate::keys::APP_KEYS.iter().find(|(k, _, _)| k == id)) {
+                uses.push((l, (*name).to_string()));
+            }
+        }
+        uses
     }
 
     fn cmd_log(&mut self, text: &str, kind: i32) {
@@ -456,7 +492,7 @@ impl App {
             return;
         }
         if !self.vosk_ready() {
-            self.cmds.status = "Speech recognition isn't installed yet.".into();
+            self.cmds.status = "Speech recognition isn't installed".into();
             return;
         }
         self.cmds.loading_listener = true;
@@ -525,7 +561,7 @@ impl App {
             return;
         }
         let Some(lib_url) = yappatone_commands::download::library_url() else {
-            self.toast("There's no ready-made speech engine for this system yet.", true);
+            self.toast("Not available on this system yet", true);
             return;
         };
         let dir = self.paths.vosk_dir();
@@ -561,7 +597,7 @@ impl App {
         self.cmds.download = None;
         match result {
             Ok(()) => {
-                self.cmds.status = "Speech recognition is ready. Turn listening on.".into();
+                self.cmds.status = "Ready".into();
                 self.toast("Speech recognition installed.", false);
             }
             Err(e) => self.cmds.status = format!("Download failed: {e}"),
@@ -677,6 +713,7 @@ impl App {
                 }
                 Binding::Voice(name) if ev.pressed => self.perform(Action::SetVoice { voice: name }),
                 Binding::Voice(_) => {}
+                Binding::AppKey(id) => self.run_app_key(id, ev.pressed),
                 Binding::PushToTalk => {
                     if let Some(l) = &self.cmds.listener {
                         l.set_active(ev.pressed);
@@ -731,6 +768,7 @@ impl App {
             HotkeyTarget::Sound => self.board.selected.last().and_then(|id| self.board.library.get(id)).map(|e| format!("\"{}\"", e.name)),
             HotkeyTarget::Voice => Some(format!("switching to \"{}\"", self.doc.presets[self.doc.current].name)),
             HotkeyTarget::PushToTalk => Some("hold to talk".into()),
+            HotkeyTarget::AppKey(id) => crate::keys::APP_KEYS.iter().find(|(k, _, _)| *k == id).map(|(_, name, _)| format!("\"{name}\"")),
         };
         let Some(what) = what else { return };
         self.cmds.capture = Some(target);
@@ -770,6 +808,13 @@ impl App {
             }
             HotkeyTarget::PushToTalk => {
                 self.settings.listen.push_to_talk = label;
+                self.settings_dirty = true;
+            }
+            HotkeyTarget::AppKey(id) => {
+                match label {
+                    Some(l) => self.settings.keybinds.insert(id.to_string(), l),
+                    None => self.settings.keybinds.remove(id),
+                };
                 self.settings_dirty = true;
             }
         }
@@ -854,9 +899,9 @@ impl App {
             let preview = if !bad.is_empty() {
                 format!("Problem: {}", bad.join("; "))
             } else if n == 0 {
-                "Tip: [optional words] and (this|that) let one line cover many ways of saying it.".into()
+                "[optional] and (this|that) are allowed".into()
             } else {
-                format!("{n} way(s) to say it. [optional words] and (this|that) are allowed.")
+                format!("{n} way(s) to say it")
             };
             s.set_phrase_preview(preview.into());
         }
@@ -867,7 +912,7 @@ impl App {
         s.set_downloading(self.cmds.download.is_some());
         s.set_download_progress(self.cmds.progress);
         let status = if self.cmds.status.is_empty() {
-            if ready { "Turn listening on to use voice commands.".to_string() } else { "Voice commands need a small offline speech engine (Vosk). Nothing you say leaves your computer.".to_string() }
+            if ready { "Not listening".to_string() } else { "Speech recognition isn't installed".to_string() }
         } else {
             self.cmds.status.clone()
         };
@@ -970,7 +1015,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
             p.enabled = on;
             a.commands_changed();
         } else {
-            a.toast("Sound and voice commands are always on; remove their phrases or hotkeys to disable them.", false);
+            a.toast("These are always on", false);
             a.refresh_commands();
         }
     });

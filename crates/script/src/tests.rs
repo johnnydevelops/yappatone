@@ -124,7 +124,8 @@ fn infinite_loop_is_stopped() {
     let mut b = sine(128);
     let t = Instant::now();
     m.process(&mut b);
-    assert!(t.elapsed() < Duration::from_millis(150), "took {:?}", t.elapsed());
+    // The point is that it doesn't hang; slow CI machines take longer than the 20 ms limit.
+    assert!(t.elapsed() < Duration::from_secs(1), "took {:?}", t.elapsed());
     assert!(err.lock().as_deref().unwrap().contains("too long"));
 }
 

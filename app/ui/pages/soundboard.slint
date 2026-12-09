@@ -282,7 +282,7 @@ component Inspector inherits Panel {
             }
             Field {
                 text: SoundState.sel-triggers;
-                placeholder: "Say to play: airhorn, horn";
+                placeholder: "Say to play";
                 horizontal-stretch: 1;
                 accepted(t) => { SoundState.set-triggers(t); }
             }
@@ -325,9 +325,9 @@ component Inspector inherits Panel {
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 6px;
-            Key { bone: true; icon: @image-url("../../assets/icons/headphones.svg"); text: "Preview"; tooltip: "Play only to you"; clicked => { SoundState.preview(); } }
+            Key { bone: true; icon: @image-url("../../assets/icons/headphones.svg"); text: "Preview";  clicked => { SoundState.preview(); } }
             Key { icon: @image-url("../../assets/icons/scissors.svg"); text: "Edit"; clicked => { SoundState.edit(); } }
-            Key { icon: @image-url("../../assets/icons/refresh-cw.svg"); text: "Replace"; tooltip: "Swap in a different file, keep the settings"; clicked => { SoundState.replace(); } }
+            Key { icon: @image-url("../../assets/icons/refresh-cw.svg"); text: "Replace";  clicked => { SoundState.replace(); } }
         }
     }
 }
@@ -448,11 +448,6 @@ component Editor inherits Rectangle {
                     }
                 }
             }
-            Text {
-                text: "Drag across the waveform to pick a part. With nothing picked, edits apply to the whole sound.";
-                color: Theme.text-faint;
-                font-size: Theme.size-small;
-            }
             HorizontalLayout {
                 spacing: 6px;
                 Key { icon: @image-url("../../assets/icons/play.svg"); text: "Play"; clicked => { SoundState.editor-play(); } }
@@ -469,14 +464,14 @@ component Editor inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 Key { icon: @image-url("../../assets/icons/undo-2.svg"); text: "Undo"; enabled: SoundState.editor-can-undo; clicked => { SoundState.editor-op("undo"); } }
-                Key { icon: @image-url("../../assets/icons/external-link.svg"); text: "Open in Audacity"; tooltip: "Edit in your external audio editor; changes are picked up when you save there"; clicked => { SoundState.editor-external(); } }
+                Key { icon: @image-url("../../assets/icons/external-link.svg"); text: "Open in Audacity";  clicked => { SoundState.editor-external(); } }
                 Rectangle { horizontal-stretch: 1; }
                 Key { text: "Save as copy"; enabled: SoundState.editor-dirty; clicked => { SoundState.editor-save(true); } }
                 Key {
                     bone: true;
                     text: "Save";
                     enabled: SoundState.editor-dirty && SoundState.editor-can-save;
-                    tooltip: SoundState.editor-can-save ? "" : "This sound is a file in a synced folder; save a copy instead";
+                    tooltip: SoundState.editor-can-save ? "" : "Synced folder file: save a copy instead";
                     clicked => { SoundState.editor-save(false); }
                 }
             }
@@ -500,14 +495,14 @@ export component SoundboardPage inherits Rectangle {
                 height: Theme.row + 3px;
                 Key { bone: true; icon: @image-url("../../assets/icons/plus.svg"); text: "Add sounds"; clicked => { SoundState.add-sounds(); } }
                 Key { icon: @image-url("../../assets/icons/square.svg"); text: "Stop all"; clicked => { SoundState.stop-all(); } }
-                Key { text: "To mic"; led: true; checked: SoundState.to-mic; tooltip: "Off: sounds only play to you"; clicked => { SoundState.toggle-to-mic(); } }
+                Key { text: "To mic"; led: true; checked: SoundState.to-mic;  clicked => { SoundState.toggle-to-mic(); } }
                 Field {
                     placeholder: "Search sounds";
                     text: SoundState.search;
                     horizontal-stretch: 1;
                     edited(t) => { SoundState.set-search(t); }
                 }
-                Key { icon: @image-url("../../assets/icons/volume-2.svg"); text: "Even out"; tooltip: "Make every sound in this tab equally loud"; clicked => { SoundState.normalize(); } }
+                Key { icon: @image-url("../../assets/icons/volume-2.svg"); text: "Even out"; tooltip: "Match loudness in this tab"; clicked => { SoundState.normalize(); } }
                 Key { icon: @image-url("../../assets/icons/globe.svg"); text: "Online"; led: true; checked: SoundState.online; clicked => { SoundState.toggle-online(); } }
                 Key { text: "S"; compact: true; checked: SoundState.size == 0; clicked => { SoundState.set-size(0); } }
                 Key { text: "M"; compact: true; checked: SoundState.size == 1; clicked => { SoundState.set-size(1); } }
@@ -542,8 +537,8 @@ export component SoundboardPage inherits Rectangle {
                 IconKey { icon: @image-url("../../assets/icons/plus.svg"); tooltip: "New tab"; clicked => { SoundState.add-tab(); } }
                 IconKey { icon: @image-url("../../assets/icons/pencil.svg"); tooltip: "Rename or delete this tab"; clicked => { tab-popup.show(); } }
                 Rectangle { horizontal-stretch: 1; }
-                Key { icon: @image-url("../../assets/icons/folder-input.svg"); text: "Add folder"; tooltip: "Show a folder of sounds as a tab that stays in sync"; clicked => { SoundState.add-folder(); } }
-                Key { icon: @image-url("../../assets/icons/archive.svg"); text: "Import pack"; tooltip: "Add sounds from a .zip pack"; clicked => { SoundState.import-pack(); } }
+                Key { icon: @image-url("../../assets/icons/folder-input.svg"); text: "Add folder"; tooltip: "A tab that follows a folder"; clicked => { SoundState.add-folder(); } }
+                Key { icon: @image-url("../../assets/icons/archive.svg"); text: "Import pack";  clicked => { SoundState.import-pack(); } }
             }
             // Selection bar.
             if SoundState.selected-count > 1: HorizontalLayout {
@@ -582,15 +577,10 @@ export component SoundboardPage inherits Rectangle {
                         alignment: center;
                         spacing: 6px;
                         Text {
-                            text: SoundState.search != "" ? "No sounds match \"" + SoundState.search + "\"." : "This tab is empty.";
+                            text: SoundState.search != "" ? "No matches" : "Empty tab";
                             color: Theme.text;
                             horizontal-alignment: center;
                             font-size: Theme.size-title;
-                        }
-                        Text {
-                            text: "Add sound files (mp3, wav, ogg, flac…) or find some online.";
-                            color: Theme.text-dim;
-                            horizontal-alignment: center;
                         }
                     }
                 }
@@ -606,13 +596,7 @@ export component SoundboardPage inherits Rectangle {
                     padding-right: 8px;
                     spacing: 10px;
                     Image { source: @image-url("../../assets/icons/music.svg"); width: 16px; colorize: SoundState.now-playing != "" ? Theme.phosphor : Theme.text-faint; }
-                    if SoundState.now-playing == "": Text {
-                        horizontal-stretch: 1;
-                        text: "Click a pad to play it. Right-click to select it, Ctrl+click to select several.";
-                        color: Theme.text-faint;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
+                    if SoundState.now-playing == "": Rectangle { horizontal-stretch: 1; }
                     if SoundState.now-playing != "": Text {
                         width: 200px;
                         text: SoundState.now-playing;
@@ -675,7 +659,7 @@ export component SoundboardPage inherits Rectangle {
                     Key {
                         danger: true;
                         text: SoundState.tab-folder != "" ? "Stop syncing" : "Delete tab";
-                        tooltip: SoundState.tab-folder != "" ? "Removes the tab; your files stay where they are" : "Its sounds move to the first tab";
+                        tooltip: SoundState.tab-folder != "" ? "Your files stay where they are" : "";
                         clicked => { SoundState.delete-tab(); tab-popup.close(); }
                     }
                 }

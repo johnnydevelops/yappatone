@@ -78,12 +78,6 @@ export component SpeakPage inherits Rectangle {
                     VerticalLayout {
                         padding: 14px;
                         spacing: 10px;
-                        Text {
-                            text: SpeakState.can-install ? "This engine isn't set up yet" : "This engine needs a little setup";
-                            color: Theme.warn;
-                            font-weight: 600;
-                            font-size: Theme.size-title;
-                        }
                         Text { text: SpeakState.can-install ? SpeakState.install-note : SpeakState.setup-hint; color: Theme.text; wrap: word-wrap; }
                         if SpeakState.installing: VerticalLayout {
                             spacing: 6px;
@@ -165,7 +159,7 @@ export component SpeakPage inherits Rectangle {
                     if SpeakState.text == "": Text {
                         x: 16px;
                         y: 14px;
-                        text: "Type something to say. Ctrl+Enter speaks it.";
+                        text: "Type something to say";
                         color: Theme.text-faint;
                         font-size: 16px;
                     }
@@ -196,7 +190,7 @@ export component SpeakPage inherits Rectangle {
                     Key { text: "To mic"; led: true; checked: SpeakState.to-mic; clicked => { SpeakState.toggle-to-mic(); } }
                     Key { text: "To me"; led: true; checked: SpeakState.to-me; clicked => { SpeakState.toggle-to-me(); } }
                     Text { text: SpeakState.status; color: Theme.text-dim; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                    Key { icon: @image-url("../../assets/icons/save.svg"); text: "Save as sound"; tooltip: "Keep the last thing said on the soundboard"; clicked => { SpeakState.save-sound(); } }
+                    Key { icon: @image-url("../../assets/icons/save.svg"); text: "Save as sound";  clicked => { SpeakState.save-sound(); } }
                 }
             }
         }
@@ -206,11 +200,6 @@ export component SpeakPage inherits Rectangle {
                 padding: 12px;
                 spacing: 8px;
                 Header { text: "Said recently"; }
-                if SpeakState.history.length == 0: Text {
-                    text: "Things you say show up here, ready to say again.";
-                    color: Theme.text-faint;
-                    wrap: word-wrap;
-                }
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {

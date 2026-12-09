@@ -77,12 +77,6 @@ export component ScriptsPage inherits Rectangle {
                     selected: ScriptsState.kind == 0 && ScriptsState.current == i;
                     clicked => { ScriptsState.select(0, i); }
                 }
-                if ScriptsState.effects.length == 0: Text {
-                    text: "Effects you write show up in every voice's Add effect menu.";
-                    color: Theme.text-faint;
-                    font-size: Theme.size-small;
-                    wrap: word-wrap;
-                }
                 Rectangle { height: 8px; }
                 HorizontalLayout {
                     height: Theme.row;
@@ -94,12 +88,6 @@ export component ScriptsPage inherits Rectangle {
                     text: s;
                     selected: ScriptsState.kind == 1 && ScriptsState.current == i;
                     clicked => { ScriptsState.select(1, i); }
-                }
-                if ScriptsState.automations.length == 0: Text {
-                    text: "Automation reacts to voice commands, hotkeys and timers.";
-                    color: Theme.text-faint;
-                    font-size: Theme.size-small;
-                    wrap: word-wrap;
                 }
                 Rectangle { vertical-stretch: 1; }
                 HorizontalLayout {
@@ -117,8 +105,7 @@ export component ScriptsPage inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     spacing: 8px;
-                    Text { text: "Write your own effects and automations in Luau"; color: Theme.text; horizontal-alignment: center; font-size: Theme.size-title; font-weight: 600; }
-                    Text { text: "Pick a script on the left, or make a new one with +."; color: Theme.text-dim; horizontal-alignment: center; }
+                    Text { text: "Pick or create a script"; color: Theme.text-dim; horizontal-alignment: center; }
                 }
             }
             if ScriptsState.kind >= 0: HorizontalLayout {
@@ -133,20 +120,20 @@ export component ScriptsPage inherits Rectangle {
                     bone: true;
                     icon: @image-url("../../assets/icons/refresh-cw.svg");
                     text: ScriptsState.dirty ? "Apply" : "Applied";
-                    tooltip: "Save and load the script";
+                    
                     clicked => { ScriptsState.apply(); }
                 }
                 Key {
                     text: "Live";
                     led: true;
                     checked: ScriptsState.live;
-                    tooltip: "Apply automatically as you type, whenever the script is valid";
+                    tooltip: "Apply as you type";
                     clicked => { ScriptsState.toggle-live(); }
                 }
                 if ScriptsState.kind == 0: Key {
                     icon: @image-url("../../assets/icons/audio-waveform.svg");
                     text: "Use in voice";
-                    tooltip: "Add this effect to the voice you're editing";
+                    tooltip: "Add to the current voice";
                     clicked => { ScriptsState.use-in-voice(); }
                 }
                 Dropdown {

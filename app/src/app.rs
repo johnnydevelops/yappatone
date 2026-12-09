@@ -270,6 +270,7 @@ impl App {
     // ---------- refreshing the UI ----------
 
     pub fn refresh_all(&mut self) {
+        self.refresh_keys();
         self.refresh_passthrough();
         self.refresh_voice();
         self.refresh_flags();
@@ -476,17 +477,10 @@ impl App {
 
         match (self.audio.info(), &self.audio.error) {
             (Some(info), _) => {
-                let mut text = format!(
-                    "Running on {} at {} Hz. Mic: {}. Virtual mic: {}. Headphones: {}.",
-                    info.host,
-                    info.sample_rate,
-                    info.input.as_deref().unwrap_or("none"),
-                    info.mic_output.as_deref().unwrap_or("off"),
-                    info.monitor.as_deref().unwrap_or("none"),
-                );
+                let mut text = format!("Running ({}, {} kHz)", info.host, info.sample_rate as f32 / 1000.0);
                 for w in &info.warnings {
-                    text.push(' ');
-                    text.push_str(w);
+                    text.push_str(". ");
+                    text.push_str(w.trim_end_matches('.'));
                 }
                 s.set_engine_status(text.into());
                 s.set_engine_ok(info.warnings.is_empty());
@@ -504,14 +498,13 @@ impl App {
         let state = self.audio.vmic.state();
         s.set_vmic_supported(cfg!(target_os = "linux"));
         let (text, ready) = match &state {
-            VmicState::Ready { ours: true } => (format!("Ready: \"{}\" is available to other apps.", vmic::SOURCE_DESCRIPTION), true),
-            VmicState::Ready { ours: false } => (format!("Ready: \"{}\" exists (created earlier).", vmic::SOURCE_DESCRIPTION), true),
-            VmicState::Missing => ("Not created.".to_string(), false),
+            VmicState::Ready { .. } => (format!("Ready: \"{}\"", vmic::SOURCE_DESCRIPTION), true),
+            VmicState::Missing => ("Not created".to_string(), false),
             VmicState::NeedsCable { url } => {
                 s.set_vmic_help_url((*url).into());
                 match &self.audio.info().and_then(|i| i.mic_output.clone()) {
-                    Some(name) => (format!("Sending to \"{name}\"."), true),
-                    None => ("No virtual cable found.".to_string(), false),
+                    Some(name) => (format!("Sending to \"{name}\""), true),
+                    None => ("No virtual cable found".to_string(), false),
                 }
             }
             VmicState::Error(e) => (e.clone(), false),
@@ -524,8 +517,8 @@ impl App {
         let engines = yappatone_tts::engines(tts);
         let status_of = |id: &str| -> (String, bool) {
             match engines.iter().find(|e| e.id() == id).map(|e| e.check()) {
-                Some(Ok(())) => ("Found.".into(), true),
-                Some(Err(hint)) => (hint.to_string(), false),
+                Some(Ok(())) => ("Found".into(), true),
+                Some(Err(_)) => ("Not found".into(), false),
                 None => (String::new(), false),
             }
         };
@@ -536,7 +529,7 @@ impl App {
         let paths = vec![
             PathSetting {
                 label: "OpenSAPI4 program".into(),
-                hint: "opensapi4 (for Microsoft Sam & co.)".into(),
+                hint: "opensapi4".into(),
                 value: p(&tts.opensapi4_path).into(),
                 kind: "file".into(),
                 status: sapi_status.into(),
@@ -545,7 +538,7 @@ impl App {
             },
             PathSetting {
                 label: "OpenSAPI4 voices".into(),
-                hint: "Optional: the voices folder, if not next to the program".into(),
+                hint: "Optional".into(),
                 value: p(&tts.opensapi4_voices).into(),
                 kind: "dir".into(),
                 status: "".into(),
@@ -554,7 +547,7 @@ impl App {
             },
             PathSetting {
                 label: "eSpeak NG program".into(),
-                hint: "espeak-ng (found automatically if installed)".into(),
+                hint: "espeak-ng".into(),
                 value: p(&tts.espeak_path).into(),
                 kind: "file".into(),
                 status: espeak_status.into(),
@@ -563,7 +556,7 @@ impl App {
             },
             PathSetting {
                 label: "Piper program".into(),
-                hint: "piper (neural voices)".into(),
+                hint: "piper".into(),
                 value: p(&tts.piper_path).into(),
                 kind: "file".into(),
                 status: piper_status.into(),
@@ -572,7 +565,7 @@ impl App {
             },
             PathSetting {
                 label: "Piper voices".into(),
-                hint: "Folder with .onnx voices".into(),
+                hint: "Folder".into(),
                 value: p(&tts.piper_voices_dir).into(),
                 kind: "dir".into(),
                 status: "".into(),
@@ -656,11 +649,11 @@ impl App {
                 Returned::RecTest(buf) => {
                     self.rec_testing = false;
                     if buf.is_empty() {
-                        self.toast("Nothing was recorded. Is your mic working?", true);
+                        self.toast("Nothing recorded", true);
                     } else {
                         let secs = buf.len() as f32 / self.audio.sample_rate();
                         self.test_audio = Some(Arc::new(buf));
-                        self.toast(&format!("Recorded {secs:.1} s. Press Loop Test to hear it through your voice."), false);
+                        self.toast(&format!("Recorded {secs:.1} s"), false);
                     }
                     self.refresh_test_ui();
                 }
@@ -672,7 +665,7 @@ impl App {
                     self.settings.flags.hear_myself = false;
                     self.settings_dirty = true;
                     self.refresh_flags();
-                    self.toast("Feedback detected: Hear Myself was turned off. Use headphones.", true);
+                    self.toast("Feedback: Hear me turned off", true);
                 }
                 _ => {}
             }
@@ -879,6 +872,7 @@ fn wire_callbacks(ui: &AppWindow, app: &Shared) {
     crate::commands_ui::wire(ui, app);
     crate::scripts_ui::wire(ui, app);
     crate::passthrough_ui::wire(ui, app);
+    crate::keys::wire(ui, app);
 }
 
 fn wire_top_bar(ui: &AppWindow, app: &Shared) {
@@ -1109,11 +1103,11 @@ fn wire_voice(ui: &AppWindow, app: &Shared) {
         a.audio.set_flags(a.settings.flags);
         a.settings_dirty = true;
         a.refresh_flags();
-        a.toast("Signal killed: mic muted and sounds stopped. Press Mic Live to go back on.", false);
+        a.toast("Panic: mic muted, sounds stopped", false);
     });
     on!(vs, on_ab_toggle, app, |a| {
         if a.editing != Editing::Voice {
-            a.toast("A/B compares versions of a voice: select a voice first.", false);
+            a.toast("Select a voice first.", false);
             return;
         }
         let i = a.doc.current;
@@ -1125,7 +1119,7 @@ fn wire_voice(ui: &AppWindow, app: &Shared) {
         a.voices_dirty = true;
         a.refresh_voice();
         if a.on_b {
-            a.toast("Editing B (a copy of A). Toggle to compare; the version showing when you switch voices is kept.", false);
+            a.toast("Editing B", false);
         }
     });
     on!(vs, on_rec_test, app, |a| {

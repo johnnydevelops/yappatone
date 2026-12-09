@@ -50,10 +50,10 @@ pub struct Speak {
 /// Engines Yappatone can download by itself, and roughly how much.
 fn install_note(engine: &str) -> Option<&'static str> {
     Some(match engine {
-        "sapi4" => "Yappatone can download OpenSAPI4 (Microsoft Sam, Mike, Mary and the TruVoice voices) and set it up for you. It's about 15 MB, from the OpenSAPI4 project.",
-        "piper" => "Yappatone can download Piper and a natural English voice and set them up for you. It's about 90 MB, from the Piper project. You can get more voices afterwards.",
-        "espeak" if cfg!(windows) => "Yappatone can download eSpeak NG and set it up for you. It's about 13 MB, from the eSpeak NG project.",
-        "espeak" => "Yappatone can download eSpeak NG and set it up for you. It comes with Piper's download, about 26 MB.",
+        "sapi4" => "OpenSAPI4 isn't set up yet (about 15 MB)",
+        "piper" => "Piper isn't set up yet (about 90 MB with a voice)",
+        "espeak" if cfg!(windows) => "eSpeak NG isn't set up yet (about 13 MB)",
+        "espeak" => "eSpeak NG isn't set up yet (about 26 MB)",
         _ => return None,
     })
 }
@@ -167,7 +167,7 @@ impl App {
                     _ => {}
                 }
                 self.settings_dirty = true;
-                self.toast(if engine == "piper-voice" { "Voice downloaded." } else { "All set: the voices are ready." }, false);
+                self.toast(if engine == "piper-voice" { "Voice downloaded." } else { "Ready" }, false);
                 self.tts_init();
                 self.refresh_settings_pub();
                 if let Some(text) = self.speak.speak_after_install.take().filter(|t| !t.trim().is_empty()) {

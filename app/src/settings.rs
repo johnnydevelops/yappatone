@@ -101,6 +101,8 @@ pub struct Settings {
     pub target_lufs: f32,
     pub speak: SpeakPrefs,
     pub listen: ListenPrefs,
+    /// Keys for app actions (see keys::APP_KEYS), by action id.
+    pub keybinds: std::collections::BTreeMap<String, String>,
     /// Hotkeys that switch to a voice, by voice name.
     pub voice_hotkeys: std::collections::BTreeMap<String, String>,
 }
@@ -163,6 +165,7 @@ impl Default for Settings {
             target_lufs: -16.0,
             speak: SpeakPrefs::default(),
             listen: ListenPrefs::default(),
+            keybinds: Default::default(),
             voice_hotkeys: Default::default(),
         }
     }

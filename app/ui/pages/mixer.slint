@@ -48,12 +48,11 @@ export component MixerPage inherits Rectangle {
                 Header { text: "Levels"; }
                 for c[i] in MixerState.channels: HorizontalLayout {
                     spacing: 16px;
-                    height: 36px;
+                    height: 30px;
                     VerticalLayout {
                         width: 200px;
                         alignment: center;
                         Text { text: c.name; color: Theme.text; font-weight: 600; }
-                        Text { text: c.hint; color: Theme.text-faint; font-size: Theme.size-small; overflow: elide; }
                     }
                     ValueField {
                         width: 240px;
@@ -88,21 +87,19 @@ export component MixerPage inherits Rectangle {
                     Header { text: "App audio"; horizontal-stretch: 1; }
                     IconKey { icon: @image-url("../../assets/icons/refresh-cw.svg"); tooltip: "Look for apps again"; enabled: MixerState.pass-supported; clicked => { MixerState.refresh-apps(); } }
                 }
-                Text {
-                    text: MixerState.pass-supported
-                        ? "Play an app's sound (music, a video, a game) through your mic. Switch it on below."
-                        : "Playing an app's sound through your mic isn't available on this system yet.";
+                if !MixerState.pass-supported: Text {
+                    text: "Not available on this system yet";
                     color: Theme.text-dim;
                     wrap: word-wrap;
                 }
                 if MixerState.pass-supported: HorizontalLayout {
                     spacing: 6px;
                     Key { text: "To mic"; led: true; checked: MixerState.pass-to-mic; clicked => { MixerState.toggle-pass-mic(); } }
-                    if MixerState.pass-moves-apps: Key { text: "To me"; led: true; checked: MixerState.pass-to-me; tooltip: "You stop hearing an app while it's passed through, unless this is on"; clicked => { MixerState.toggle-pass-me(); } }
+                    if MixerState.pass-moves-apps: Key { text: "To me"; led: true; checked: MixerState.pass-to-me; tooltip: "Hear passed-through apps yourself"; clicked => { MixerState.toggle-pass-me(); } }
                     Rectangle { horizontal-stretch: 1; }
                 }
                 if MixerState.pass-supported && MixerState.apps.length == 0: Text {
-                    text: "No app is playing sound right now. Start some audio, then refresh.";
+                    text: "No apps playing sound";
                     color: Theme.text-faint;
                     wrap: word-wrap;
                 }

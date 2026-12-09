@@ -95,7 +95,7 @@ export component SettingsPage inherits Rectangle {
             Row {
                 label: "Buffer (frames)";
                 Dropdown { choices: SettingsState.buffer-sizes; current: SettingsState.buffer; selected(i) => { SettingsState.select-buffer(i); } width: 120px; }
-                DimLabel { text: "Smaller = less delay, but may crackle on slow machines."; }
+
             }
             Row {
                 label: "Status";
@@ -112,14 +112,6 @@ export component SettingsPage inherits Rectangle {
 
             Sep {}
             Header { text: "Virtual microphone"; }
-            Text {
-                text: SettingsState.vmic-supported
-                    ? "Yappatone creates a microphone called \"Yappatone Virtual Mic\". Pick it as your input in Discord, OBS, games, etc."
-                    : "This system needs a free virtual audio cable (VB-CABLE on Windows, BlackHole on macOS). Install it, choose its input (\"CABLE Input\") as the virtual mic output above, then pick its output (\"CABLE Output\") as your microphone in other apps.";
-                color: Theme.text-dim;
-                wrap: word-wrap;
-                font-size: Theme.size;
-            }
             Row {
                 label: "State";
                 Text {
@@ -136,7 +128,7 @@ export component SettingsPage inherits Rectangle {
             if SettingsState.vmic-supported: Row {
                 label: "";
                 Check {
-                    text: "Keep the virtual mic when Yappatone closes";
+                    text: "Keep the virtual mic after quitting";
                     checked: SettingsState.keep-vmic;
                     toggled(on) => { SettingsState.set-keep-vmic(on); }
                 }
@@ -174,7 +166,7 @@ export component SettingsPage inherits Rectangle {
             Row {
                 label: "";
                 Check {
-                    text: SettingsState.has-tray ? "Start Yappatone when I log in (in the tray)" : "Start Yappatone when I log in (minimized)";
+                    text: "Start when I log in";
                     checked: SettingsState.autostart;
                     toggled(on) => { SettingsState.set-autostart(on); }
                 }
@@ -182,7 +174,7 @@ export component SettingsPage inherits Rectangle {
             Row {
                 label: "";
                 Check {
-                    text: "Keep running in the tray when I close the window";
+                    text: "Close to tray";
                     checked: SettingsState.close-to-tray;
                     toggled(on) => { SettingsState.set-close-to-tray(on); }
                 }
@@ -190,7 +182,7 @@ export component SettingsPage inherits Rectangle {
             if !SettingsState.has-tray: Row {
                 label: "";
                 DimLabel {
-                    text: "Your desktop has no tray area, so closing the window quits. (On GNOME, the AppIndicator extension adds one.)";
+                    text: "No tray on this desktop: closing the window quits";
                     wrap: word-wrap;
                     horizontal-stretch: 1;
                 }

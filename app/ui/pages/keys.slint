@@ -1,0 +1,73 @@
+// Keybinds: global keys for Yappatone's own actions.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Key, IconKey, Header, Panel } from "../widgets/basic.slint";
+
+export struct KeyRow {
+    name: string,
+    description: string,
+    // Label of the bound key, empty if none.
+    key: string,
+    // Non-empty when the same key does something else too.
+    conflict: string,
+}
+
+export global KeysState {
+    in property <[KeyRow]> rows;
+    in property <string> backend;
+    callback set-key(int);
+    callback clear-key(int);
+}
+
+export component KeysPage inherits Rectangle {
+    VerticalLayout {
+        padding: 10px;
+        Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Header { text: "Keys"; }
+                if KeysState.backend != "": Text { text: "Hotkeys: " + KeysState.backend; color: Theme.text-faint; font-size: Theme.size-small; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 4px;
+                        for r[i] in KeysState.rows: Rectangle {
+                            height: r.conflict != "" ? 50px : 40px;
+                            border-radius: 8px;
+                            background: Theme.casing-deep;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 8px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text { text: r.name; color: Theme.text; font-weight: 600; }
+                                    if r.conflict != "": Text { text: r.conflict; color: Theme.warn; font-size: Theme.size-small; overflow: elide; }
+                                }
+                                Key {
+                                    height: Theme.row + 3px;
+                                    y: (parent.height - self.height) / 2;
+                                    icon: @image-url("../../assets/icons/keyboard.svg");
+                                    text: r.key == "" ? "Set key" : r.key;
+                                    bone: r.key != "";
+                                    clicked => { KeysState.set-key(i); }
+                                }
+                                if r.key != "": IconKey {
+                                    height: Theme.row;
+                                    y: (parent.height - self.height) / 2;
+                                    icon: @image-url("../../assets/icons/x.svg");
+                                    tooltip: "Remove this key";
+                                    clicked => { KeysState.clear-key(i); }
+                                }
+                                if r.key == "": Rectangle { width: Theme.row; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

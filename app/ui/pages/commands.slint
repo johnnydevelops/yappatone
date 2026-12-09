@@ -198,7 +198,7 @@ export component CommandsPage inherits Rectangle {
                         bone: true;
                         icon: @image-url("../../assets/icons/download.svg");
                         text: "Get speech recognition";
-                        tooltip: "Downloads the Vosk engine and a small English model (about 60 MB)";
+                        tooltip: "About 60 MB, works offline";
                         clicked => { CommandsState.download-recognizer(); }
                     }
                     if CommandsState.downloading: Meter { height: 8px; level: CommandsState.download-progress; segments: 20; }
@@ -294,7 +294,7 @@ export component CommandsPage inherits Rectangle {
                     if CommandsState.editable: Key { icon: @image-url("../../assets/icons/plus.svg"); text: "New"; compact: true; clicked => { CommandsState.new-command(); } }
                 }
                 if !CommandsState.editable: Text {
-                    text: "These come from your sounds and voices. Change them there.";
+                    text: "From your sounds and voices";
                     color: Theme.text-faint;
                     font-size: Theme.size-small;
                     wrap: word-wrap;
@@ -343,13 +343,7 @@ export component CommandsPage inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     spacing: 8px;
-                    Text { text: "Say it, press it, and it happens"; color: Theme.text; font-size: Theme.size-title; font-weight: 600; horizontal-alignment: center; }
-                    Text {
-                        text: "A command has phrases you can say and an optional hotkey.\nEither one runs its actions: play sounds, switch voices, press keys, start programs and more.";
-                        color: Theme.text-dim;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
+                    Text { text: "Pick or create a command"; color: Theme.text-dim; horizontal-alignment: center; }
                 }
             }
             if CommandsState.command >= 0: Panel {
@@ -367,7 +361,7 @@ export component CommandsPage inherits Rectangle {
                         }
                         if CommandsState.editable: VerticalLayout {
                             spacing: 6px;
-                            Text { text: "Say any of these (one per line)"; color: Theme.text; font-weight: 600; }
+                            Text { text: "Phrases (one per line)"; color: Theme.text; font-weight: 600; }
                             Rectangle {
                                 height: 84px;
                                 border-radius: 8px;
@@ -397,7 +391,7 @@ export component CommandsPage inherits Rectangle {
                                     clicked => { CommandsState.capture-hotkey(); }
                                 }
                                 if CommandsState.cmd-hotkey != "": IconKey { icon: @image-url("../../assets/icons/x.svg"); tooltip: "Remove hotkey"; clicked => { CommandsState.clear-hotkey(); } }
-                                Check { text: "Hold: run on press, other actions on release"; checked: CommandsState.cmd-hold; toggled(on) => { CommandsState.set-hold(on); } }
+                                Check { text: "Hold mode"; checked: CommandsState.cmd-hold; toggled(on) => { CommandsState.set-hold(on); } }
                             }
                             Sep {}
                             ActionList { items: CommandsState.actions; list: 0; title: CommandsState.cmd-hold ? "When pressed" : "Then do"; }

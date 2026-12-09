@@ -45,3 +45,7 @@ incremental = false
 
 [profile.ci.package."*"]
 opt-level = 0
+
+# The Luau interpreter stays optimised, so script timing tests behave like real builds.
+[profile.ci.package.mlua-sys]
+opt-level = 3

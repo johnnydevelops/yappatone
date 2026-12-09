@@ -57,6 +57,8 @@ Any other virtual cable (VoiceMeeter, for example) works too: pick its input as 
 
 **Commands.** Press *Get speech recognition* once: it downloads a small offline engine (about 60 MB). Then turn *Listening* on. Each command has phrases you can say, an optional hotkey, and actions. Phrases can cover many ways of saying something: `(switch to|use) [the] demon voice` matches "switch to demon voice", "use the demon voice" and more. Sounds' *Say to play* words and voices' hotkeys show up here too.
 
+**Keys.** Give Yappatone's own actions a global key: stop all sounds, mic on/off, push to talk or push to mute, voice FX, next/previous voice, save the last 30 seconds, panic and more. If a key is already used by a sound, voice or command, the page says so.
+
 **Mixer.** Set the level of every part of the mix. *App audio* on the right is where you choose apps to pass through; switch on as many as you like. On Linux the apps are moved onto Yappatone, so keep *To me* on to keep hearing them. On Windows they keep playing to your speakers as usual and a copy goes to the mic.
 
 **Scripts.** Write an effect in a few lines and add it to any voice, or an automation that reacts to commands and timers. Use *Insert example* in the editor to get started. See [docs/scripting.md](docs/scripting.md).

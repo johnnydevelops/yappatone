@@ -325,14 +325,7 @@ component ModuleCard inherits Rectangle {
                 font-size: Theme.size-title;
                 font-weight: 600;
             }
-            Text {
-                text: root.module.description;
-                color: Theme.text-faint;
-                vertical-alignment: center;
-                overflow: elide;
-                horizontal-stretch: 1;
-                font-size: Theme.size;
-            }
+            Rectangle { horizontal-stretch: 1; }
             if root.module.latency != "": Rectangle {
                 width: lat.preferred-width + 12px;
                 height: 20px;
@@ -442,7 +435,7 @@ export component VoicePage inherits Rectangle {
                     spacing: 4px;
                     alignment: center;
                     IconKey { icon: @image-url("../../assets/icons/copy.svg"); tooltip: "Duplicate"; clicked => { VoiceState.duplicate-preset(); } }
-                    IconKey { icon: @image-url("../../assets/icons/shuffle.svg"); tooltip: "Surprise me: a random new voice"; clicked => { VoiceState.random-preset(); } }
+                    IconKey { icon: @image-url("../../assets/icons/shuffle.svg"); tooltip: "Random voice"; clicked => { VoiceState.random-preset(); } }
                     IconKey { icon: @image-url("../../assets/icons/download.svg"); tooltip: "Import voices"; clicked => { VoiceState.import-preset(); } }
                     IconKey { icon: @image-url("../../assets/icons/upload.svg"); tooltip: "Export this voice"; clicked => { VoiceState.export-preset(); } }
                     IconKey { icon: @image-url("../../assets/icons/trash-2.svg"); tooltip: "Delete this voice"; danger: true; clicked => { VoiceState.delete-preset(); } }
@@ -465,26 +458,26 @@ export component VoicePage inherits Rectangle {
                 Key {
                     icon: @image-url("../../assets/icons/keyboard.svg");
                     text: VoiceState.hotkey == "" ? "Hotkey" : VoiceState.hotkey;
-                    tooltip: "A key that switches to this voice";
+                    
                     enabled: VoiceState.editing == 0;
                     clicked => { VoiceState.set-hotkey(); }
                 }
                 Key {
                     text: VoiceState.ab-on-b ? "Comparing B" : "Compare A/B";
-                    tooltip: "Make a copy to tweak, then flip between the two";
+                    tooltip: "Flip between two versions";
                     checked: VoiceState.ab-on-b;
                     clicked => { VoiceState.ab-toggle(); }
                 }
                 Key {
                     text: VoiceState.rec-testing ? "Stop" : "Record test";
-                    tooltip: "Record up to 10 seconds of your mic to try voices on";
+                    tooltip: "Record up to 10 s of your mic";
                     led: true;
                     checked: VoiceState.rec-testing;
                     clicked => { VoiceState.rec-test(); }
                 }
                 Key {
                     text: "Play test";
-                    tooltip: "Loop the recording through this voice, only to you";
+                    tooltip: "Loop the recording through this voice";
                     led: true;
                     enabled: VoiceState.has-test;
                     checked: VoiceState.loop-testing;
@@ -507,14 +500,12 @@ export component VoicePage inherits Rectangle {
                         count: VoiceState.modules.length;
                     }
                     if VoiceState.modules.length == 0: Rectangle {
-                        height: 120px;
+                        height: 70px;
                         border-radius: Theme.r-panel;
                         border-width: 1px;
                         border-color: Theme.line;
                         Text {
-                            text: VoiceState.editing == 0
-                                ? "No effects yet, so this voice is your clean mic.\nAdd one below to start shaping it."
-                                : "Nothing here yet. Effects added here apply to every voice.";
+                            text: "No effects";
                             color: Theme.text-dim;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -536,7 +527,7 @@ export component VoicePage inherits Rectangle {
                 Key {
                     icon: @image-url("../../assets/icons/shuffle.svg");
                     text: "Randomize";
-                    tooltip: "Shake up the settings of these effects";
+                    
                     clicked => { VoiceState.randomize(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
@@ -544,7 +535,7 @@ export component VoicePage inherits Rectangle {
                     icon: @image-url("../../assets/icons/zap.svg");
                     text: "Panic";
                     danger: true;
-                    tooltip: "Mute your mic, stop all sounds and clear effect tails";
+                    tooltip: "Mute mic and stop all sounds";
                     clicked => { VoiceState.kill(); }
                 }
             }

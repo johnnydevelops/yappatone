@@ -78,7 +78,7 @@ fn decode_entities(s: &str) -> String {
 
 fn freesound(query: &str, key: &str) -> anyhow::Result<Vec<OnlineSound>> {
     if key.trim().is_empty() {
-        return Err(anyhow!("Freesound needs an API key. Get one for free at freesound.org/apiv2/apply and paste it in Setup."));
+        return Err(anyhow!("Freesound needs an API key (add it in Setup)"));
     }
     let url = format!(
         "https://freesound.org/apiv2/search/text/?query={}&fields=name,duration,username,previews&page_size=40&token={}",

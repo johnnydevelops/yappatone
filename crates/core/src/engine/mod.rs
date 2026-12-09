@@ -160,7 +160,7 @@ impl Engine {
                 }
         } else {
             info.monitor = Some(devices::device_name(&master));
-            info.warnings.push("No virtual mic output: you'll hear the effects, but other apps won't.".into());
+            info.warnings.push("No virtual mic output".into());
             mon_tx = None;
         }
 

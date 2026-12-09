@@ -530,7 +530,7 @@ impl App {
         }
         let range = ed.range();
         if matches!(op, "trim" | "cut") && range.is_none() {
-            self.toast("Drag across the waveform to pick a part first.", false);
+            self.toast("Select a part first", false);
             return;
         }
         ed.undo.push(ed.data.clone());
@@ -596,7 +596,7 @@ impl App {
         let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
         ed.external = Some((path.clone(), mtime));
         match std::process::Command::new(if program.is_empty() { "audacity" } else { &program }).arg(&path).spawn() {
-            Ok(_) => self.toast("Opened in your editor. Export/save over the same file and Yappatone picks it up.", false),
+            Ok(_) => self.toast("Opened in your editor", false),
             Err(e) => self.toast(&format!("Couldn't start \"{program}\" ({e}). Set your editor in Setup."), true),
         }
     }
@@ -615,7 +615,7 @@ impl App {
                 ed.undo.push(std::mem::replace(&mut ed.data, d.data));
                 ed.dirty = true;
                 self.refresh_editor();
-                self.toast("Picked up the changes from your external editor.", false);
+                self.toast("Changes picked up", false);
             }
             Err(e) => log::warn!("reloading external edit: {e:#}"),
         }
@@ -762,7 +762,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
                 a.board.dirty = true;
                 a.sync_folders();
                 a.refresh_board();
-                a.toast(&format!("\"{tab}\" now follows that folder. Add or remove files there and the tab updates."), false);
+                a.toast(&format!("\"{tab}\" now follows that folder"), false);
             }
             Err(e) => a.toast(&format!("{e:#}"), true),
         }
@@ -847,7 +847,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         }
         a.board.dirty = true;
         a.refresh_board();
-        a.toast(&format!("Evened out {n} sound(s) to about {target:.0} LUFS (their files aren't changed)."), false);
+        a.toast(&format!("Evened out {n} sound(s)"), false);
     });
     on!(s, on_play, app, |a, i| {
         let Some(id) = a.board.visible.get(i as usize).cloned() else { return };
@@ -879,7 +879,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
     on!(s, on_move_selected, app, |a, i| {
         let Some(tab) = a.board.library.tabs.get(i as usize).cloned() else { return };
         if a.board.library.folder_of_tab(&tab).is_some() {
-            a.toast("Folder tabs only show the files in their folder.", false);
+            a.toast("Can't move sounds into a folder tab", false);
             return;
         }
         for id in a.selected_entries() {
@@ -917,7 +917,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         let (external, own): (Vec<String>, Vec<String>) =
             a.selected_entries().into_iter().partition(|id| a.board.library.get(id).is_some_and(|e| e.external.is_some()));
         if !external.is_empty() {
-            a.toast("Sounds from a synced folder go away when you remove their files from the folder.", false);
+            a.toast("Synced folder sounds can't be deleted here", false);
         }
         a.board.selected = own;
         for id in a.selected_entries() {
@@ -1058,7 +1058,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
                 let _ = std::fs::remove_file(p);
             }
             if ed.dirty {
-                a.toast("Closed without saving the edits.", false);
+                a.toast("Edits discarded", false);
             }
         }
         a.refresh_editor();

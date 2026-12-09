@@ -7,6 +7,7 @@ mod audio;
 mod autostart;
 mod commands_ui;
 mod desktop;
+mod keys;
 mod online;
 mod passthrough_ui;
 mod scripts_ui;
