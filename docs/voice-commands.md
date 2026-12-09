@@ -52,13 +52,14 @@ Commands live in profiles that you can switch on and off, for example one per ga
 Hotkeys work while other apps have focus.
 
 - **Windows and macOS**: they just work.
-- **Linux**: add yourself to the `input` group. It's the best way on every desktop. Yappatone then reads the keyboards directly: keys work on any desktop, keypad keys are told apart from the number row, and no confirmation dialogs appear. Some distributions add you to the group already.
+- **KDE Plasma and other desktops with global shortcuts** (GNOME 48+): Yappatone registers its actions with the desktop, and you pick their keys in the desktop's shortcut settings. The Keys page has a button that opens them. Keys you set on a sound, command or voice are registered too, under names like *Soundboard sound: Vine Boom*. The desktop asks you to confirm new ones.
+- **Other Linux desktops**: add yourself to the `input` group, and Yappatone reads the keyboards directly. Some distributions add you to the group already.
 
   ```sh
   sudo usermod -aG input $USER   # then log out and back in
   ```
 
-  Without it, hotkeys still work on X11. On Wayland, Yappatone asks the desktop for them instead: KDE Plasma and GNOME 48+ show a dialog to confirm them, and other desktops can't do global hotkeys.
+  Without it, keys still work on X11. On Wayland they only work while Yappatone's window is active.
 
 ## Pressing keys on Wayland
 

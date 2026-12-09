@@ -23,6 +23,18 @@ pub struct HotkeyEvent {
     pub pressed: bool,
 }
 
+/// What the desktop's shortcut system has assigned.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DesktopStatus {
+    /// Changes whenever the rest does.
+    pub generation: u64,
+    /// Keys chosen in Yappatone that the desktop registered without assigning (descriptions).
+    pub missing: Vec<String>,
+    /// The key the desktop gives each shortcut, by name ("app.stop_sounds" → "Ctrl+Alt+S").
+    /// Empty when it has none.
+    pub triggers: std::collections::HashMap<String, String>,
+}
+
 /// A way of getting global hotkeys from the system.
 pub trait HotkeyBackend {
     /// Add a hotkey. Some backends only apply it on [`commit`](Self::commit).
@@ -42,10 +54,22 @@ pub trait HotkeyBackend {
     fn name(&self) -> &str;
     /// Whether key releases are reported (needed for hold-to-talk style commands).
     fn reports_release(&self) -> bool;
-    /// Shortcuts the desktop registered without giving them a key (their descriptions), and a
-    /// counter that changes whenever that list does.
-    fn unassigned(&self) -> (u64, Vec<String>) {
-        (0, Vec::new())
+    /// Whether the desktop lets people pick keys in its own settings. Yappatone's own actions
+    /// are then registered with [`register_desktop`](Self::register_desktop) and set there.
+    fn desktop_keys(&self) -> bool {
+        false
+    }
+    /// Register an action whose key is picked in the desktop's settings. `suggested` is only a
+    /// first suggestion. Backends without desktop keys use `suggested` as the key.
+    fn register_desktop(&mut self, id: u32, name: &str, description: &str, suggested: Option<&Hotkey>) -> anyhow::Result<()> {
+        match suggested {
+            Some(k) => self.register_named(id, name, description, k),
+            None => Ok(()),
+        }
+    }
+    /// What the desktop has assigned (see [`DesktopStatus`]).
+    fn desktop_status(&self) -> DesktopStatus {
+        DesktopStatus::default()
     }
     /// Open the desktop's own settings for these shortcuts. False if there are none.
     fn open_settings(&mut self) -> bool {
@@ -113,15 +137,17 @@ pub fn auto_backend() -> anyhow::Result<(Box<dyn HotkeyBackend>, Receiver<Hotkey
     #[cfg(target_os = "linux")]
     {
         let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland");
-        // Reading the keyboards directly is the most dependable: it tells keypad keys apart,
-        // reports releases, and needs no desktop dialog. It needs the `input` group.
+        // The desktop's own shortcut system first (KDE Plasma, GNOME 48+…): people set keys
+        // where they set every other key. Then the keyboards directly (needs the `input`
+        // group), which works on any desktop.
+        match linux::PortalBackend::new(tx.clone()) {
+            Ok(b) => return Ok((Box::new(b), rx)),
+            Err(e) => log::info!("desktop shortcuts unavailable ({e:#})"),
+        }
         match linux::EvdevBackend::new(tx.clone()) {
             Ok(b) => return Ok((Box::new(b), rx)),
+            Err(e) if wayland => return Err(e),
             Err(e) => log::info!("input devices unavailable ({e:#})"),
-        }
-        if wayland {
-            let b = linux::PortalBackend::new(tx)?;
-            return Ok((Box::new(b), rx));
         }
     }
     let b = GlobalHotkeyBackend::new(tx)?;
@@ -229,7 +255,7 @@ mod linux {
     use crossbeam_channel::Sender;
     use evdev::{EventSummary, KeyCode};
 
-    use super::{HotkeyBackend, HotkeyEvent};
+    use super::{DesktopStatus, HotkeyBackend, HotkeyEvent};
     use crate::model::{Hotkey, Modifiers};
 
     /// Name of Yappatone's own virtual keyboard (see `input.rs`); never read as a hotkey source.
@@ -457,13 +483,17 @@ mod linux {
     /// The app id Yappatone registers with the desktop portal (matches its .desktop file).
     pub const APP_ID: &str = "io.github.yappatone.Yappatone";
 
-    /// A shortcut to bind: our id, stable name, description, keys.
+    /// A shortcut to bind.
     #[derive(Clone)]
     struct PortalEntry {
         id: u32,
+        /// Stable name, e.g. "app.stop_sounds" or "sound.<id>".
         name: String,
+        /// What the desktop shows, e.g. "Soundboard sound: Vine Boom".
         description: String,
-        hotkey: Hotkey,
+        /// The key: chosen in Yappatone (`ours`), or only suggested to the desktop.
+        key: Option<Hotkey>,
+        ours: bool,
     }
 
     enum PortalMsg {
@@ -472,33 +502,39 @@ mod linux {
         Stop,
     }
 
-    /// Shared with the app: (counter, descriptions of shortcuts without a key).
-    type Unassigned = std::sync::Arc<std::sync::Mutex<(u64, Vec<String>)>>;
+    type Status = std::sync::Arc<std::sync::Mutex<DesktopStatus>>;
 
-    fn set_unassigned(status: &Unassigned, list: Vec<String>) {
+    fn set_status(status: &Status, missing: Vec<String>, triggers: HashMap<String, String>) {
         let mut s = status.lock().unwrap_or_else(|e| e.into_inner());
-        if s.1 != list {
-            s.0 += 1;
-            s.1 = list;
+        if s.missing != missing || s.triggers != triggers {
+            s.generation += 1;
+            s.missing = missing;
+            s.triggers = triggers;
         }
     }
 
-    /// The portal's shortcut id. It includes the keys because the desktop keeps the trigger it
-    /// remembers for an id and treats a new trigger only as a hint: a changed key needs a new id.
+    /// The portal's shortcut id. Keys chosen in Yappatone are part of it, because the desktop
+    /// keeps the key it remembers for an id and treats a new one only as a hint: a changed key
+    /// needs a new id. Keys picked in the desktop keep one id forever.
     fn portal_id(e: &PortalEntry) -> String {
-        let keys: String = portal_trigger(&e.hotkey)
-            .unwrap_or_default()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
-            .collect();
-        format!("{}@{keys}", e.name)
+        match (&e.key, e.ours) {
+            (Some(k), true) => {
+                let keys: String = portal_trigger(k)
+                    .unwrap_or_default()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+                    .collect();
+                format!("{}@{keys}", e.name)
+            }
+            _ => e.name.clone(),
+        }
     }
 
     /// Hotkeys through the XDG GlobalShortcuts portal, on a background thread.
     pub struct PortalBackend {
         tx: tokio::sync::mpsc::UnboundedSender<PortalMsg>,
         pending: Vec<PortalEntry>,
-        unassigned: Unassigned,
+        status: Status,
     }
 
     /// The trigger in the shortcut-string format the portal expects, e.g. "CTRL+SHIFT+a".
@@ -518,8 +554,8 @@ mod linux {
         pub fn new(events: Sender<HotkeyEvent>) -> anyhow::Result<Self> {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             let (ready_tx, ready_rx) = crossbeam_channel::bounded::<anyhow::Result<()>>(1);
-            let unassigned = Unassigned::default();
-            let status = unassigned.clone();
+            let status = Status::default();
+            let shared = status.clone();
             std::thread::Builder::new().name("yappatone-portal".into()).spawn(move || {
                 let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     Ok(rt) => rt,
@@ -528,23 +564,33 @@ mod linux {
                         return;
                     }
                 };
-                rt.block_on(portal_main(rx, events, ready_tx, status));
+                rt.block_on(portal_main(rx, events, ready_tx, shared));
             })?;
             match ready_rx.recv_timeout(Duration::from_secs(3)) {
-                Ok(Ok(())) => Ok(Self { tx, pending: Vec::new(), unassigned }),
+                Ok(Ok(())) => Ok(Self { tx, pending: Vec::new(), status }),
                 Ok(Err(e)) => Err(e),
                 Err(_) => Err(anyhow!("the desktop portal didn't answer")),
             }
         }
     }
 
+    /// KDE's own shortcut settings, for desktops whose portal can't open them.
+    fn open_kde_settings() {
+        for (program, args) in [("systemsettings", &["kcm_keys"][..]), ("kcmshell6", &["kcm_keys"][..])] {
+            if std::process::Command::new(program).args(args).spawn().is_ok() {
+                return;
+            }
+        }
+        log::warn!("couldn't open the desktop's shortcut settings");
+    }
+
     async fn portal_main(
         mut rx: tokio::sync::mpsc::UnboundedReceiver<PortalMsg>,
         events: Sender<HotkeyEvent>,
         ready: crossbeam_channel::Sender<anyhow::Result<()>>,
-        status: Unassigned,
+        status: Status,
     ) {
-        use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
+        use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut, Shortcut};
         use futures_util::StreamExt;
 
         // Apps outside Flatpak tell the portal who they are (newer portals need this).
@@ -572,19 +618,24 @@ mod linux {
         };
         let _ = ready.send(Ok(()));
         let mut session = None;
-        // Portal shortcut id → our id, for the current bindings, and → description.
-        let mut ids: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
-        let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-        // The desktop answers with the shortcuts it registered; an empty trigger means it has
-        // no key, e.g. because its confirmation dialog was closed. It won't ask again for that id.
-        let report = |shortcuts: &[ashpd::desktop::global_shortcuts::Shortcut], names: &std::collections::HashMap<String, String>| {
-            let mut missing: Vec<String> = shortcuts
-                .iter()
-                .filter(|b| b.trigger_description().trim().is_empty())
-                .filter_map(|b| names.get(b.id()).cloned())
-                .collect();
+        // Portal shortcut id → the entry, for the current bindings.
+        let mut entries: HashMap<String, PortalEntry> = HashMap::new();
+        // The desktop answers with the shortcuts it registered and their keys. An empty key on
+        // one chosen in Yappatone means the desktop's confirmation dialog was closed; it won't
+        // ask again for that id.
+        let report = |shortcuts: &[Shortcut], entries: &HashMap<String, PortalEntry>| {
+            let mut missing = Vec::new();
+            let mut triggers = HashMap::new();
+            for b in shortcuts {
+                let Some(e) = entries.get(b.id()) else { continue };
+                let key = b.trigger_description().trim().to_string();
+                if key.is_empty() && e.ours {
+                    missing.push(e.description.clone());
+                }
+                triggers.insert(e.name.clone(), key);
+            }
             missing.sort();
-            set_unassigned(&status, missing);
+            set_status(&status, missing, triggers);
         };
         loop {
             tokio::select! {
@@ -594,19 +645,19 @@ mod linux {
                             let s: ashpd::desktop::Session<GlobalShortcuts> = s;
                             let _ = s.close().await;
                         }
-                        ids.clear();
-                        names.clear();
+                        entries.clear();
                         if list.is_empty() {
-                            set_unassigned(&status, Vec::new());
+                            set_status(&status, Vec::new(), HashMap::new());
                             continue;
                         }
                         let shortcuts: Vec<NewShortcut> = list
-                            .iter()
+                            .into_iter()
                             .map(|e| {
-                                let pid = portal_id(e);
-                                ids.insert(pid.clone(), e.id);
-                                names.insert(pid.clone(), e.description.clone());
-                                NewShortcut::new(pid, e.description.clone()).preferred_trigger(portal_trigger(&e.hotkey).as_deref())
+                                let pid = portal_id(&e);
+                                let trigger = e.key.as_ref().and_then(portal_trigger);
+                                let new = NewShortcut::new(pid.clone(), e.description.clone()).preferred_trigger(trigger.as_deref());
+                                entries.insert(pid, e);
+                                new
                             })
                             .collect();
                         match portal.create_session(Default::default()).await {
@@ -616,14 +667,15 @@ mod linux {
                                         for b in bound.shortcuts() {
                                             log::info!("shortcut {} is {:?}", b.id(), b.trigger_description());
                                         }
-                                        report(bound.shortcuts(), &names);
+                                        report(bound.shortcuts(), &entries);
                                     }
                                     Err(e) => {
                                         // Usually the user declined the desktop's dialog.
                                         log::warn!("binding shortcuts failed: {e}");
-                                        let mut all: Vec<String> = names.values().cloned().collect();
-                                        all.sort();
-                                        set_unassigned(&status, all);
+                                        let mut missing: Vec<String> =
+                                            entries.values().filter(|e| e.ours).map(|e| e.description.clone()).collect();
+                                        missing.sort();
+                                        set_status(&status, missing, HashMap::new());
                                     }
                                 }
                                 session = Some(s);
@@ -632,25 +684,27 @@ mod linux {
                         }
                     }
                     Some(PortalMsg::Configure) => {
-                        if let Some(s) = &session
-                            && let Err(e) = portal.configure_shortcuts(s, None, Default::default()).await
-                        {
-                            log::warn!("couldn't open the desktop's shortcut settings: {e}");
+                        let opened = match &session {
+                            Some(s) => portal.configure_shortcuts(s, None, Default::default()).await.is_ok(),
+                            None => false,
+                        };
+                        if !opened {
+                            open_kde_settings();
                         }
                     }
                     Some(PortalMsg::Stop) | None => break,
                 },
                 Some(c) = async { match changed.as_mut() { Some(c) => c.next().await, None => std::future::pending().await } } => {
-                    report(c.shortcuts(), &names);
+                    report(c.shortcuts(), &entries);
                 },
                 Some(a) = activated.next() => {
-                    if let Some(&id) = ids.get(a.shortcut_id()) {
-                        let _ = events.send(HotkeyEvent { id, pressed: true });
+                    if let Some(e) = entries.get(a.shortcut_id()) {
+                        let _ = events.send(HotkeyEvent { id: e.id, pressed: true });
                     }
                 },
                 Some(d) = deactivated.next() => {
-                    if let Some(&id) = ids.get(d.shortcut_id()) {
-                        let _ = events.send(HotkeyEvent { id, pressed: false });
+                    if let Some(e) = entries.get(d.shortcut_id()) {
+                        let _ = events.send(HotkeyEvent { id: e.id, pressed: false });
                     }
                 },
             }
@@ -667,7 +721,28 @@ mod linux {
 
         fn register_named(&mut self, id: u32, name: &str, description: &str, hotkey: &Hotkey) -> anyhow::Result<()> {
             portal_trigger(hotkey).ok_or_else(|| anyhow!("key {} isn't supported", hotkey.label()))?;
-            self.pending.push(PortalEntry { id, name: name.to_string(), description: description.to_string(), hotkey: hotkey.clone() });
+            self.pending.push(PortalEntry {
+                id,
+                name: name.to_string(),
+                description: description.to_string(),
+                key: Some(hotkey.clone()),
+                ours: true,
+            });
+            Ok(())
+        }
+
+        fn desktop_keys(&self) -> bool {
+            true
+        }
+
+        fn register_desktop(&mut self, id: u32, name: &str, description: &str, suggested: Option<&Hotkey>) -> anyhow::Result<()> {
+            self.pending.push(PortalEntry {
+                id,
+                name: name.to_string(),
+                description: description.to_string(),
+                key: suggested.filter(|k| portal_trigger(k).is_some()).cloned(),
+                ours: false,
+            });
             Ok(())
         }
 
@@ -687,8 +762,8 @@ mod linux {
             true
         }
 
-        fn unassigned(&self) -> (u64, Vec<String>) {
-            self.unassigned.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        fn desktop_status(&self) -> DesktopStatus {
+            self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
         }
 
         fn open_settings(&mut self) -> bool {

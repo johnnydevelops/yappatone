@@ -74,7 +74,10 @@ pub struct Cmds {
     pub command: Option<usize>,
     hotkeys: Option<Box<dyn HotkeyBackend>>,
     hotkey_rx: Option<Receiver<HotkeyEvent>>,
-    bindings: Vec<(Binding, Hotkey)>,
+    /// Everything with a key. `None`: the key is picked in the desktop's settings.
+    bindings: Vec<(Binding, Option<Hotkey>)>,
+    /// Keys held down in the window (in-app keys), with the bindings they started.
+    window_held: Vec<(String, Vec<u32>)>,
     pub backend_name: String,
     /// Last seen counter of the desktop's "registered without a key" list.
     unassigned_seen: u64,
@@ -103,6 +106,7 @@ impl Cmds {
             hotkeys: None,
             hotkey_rx: None,
             bindings: Vec::new(),
+            window_held: Vec::new(),
             backend_name: "not started".into(),
             unassigned_seen: 0,
             physical_capture: false,
@@ -313,17 +317,17 @@ impl App {
             Ok((backend, rx)) => {
                 // Only worth showing when hotkeys don't work as well as they could.
                 self.cmds.backend_name.clear();
-                if cfg!(target_os = "linux") && backend.name() != "Input devices" {
-                    self.cmds.backend_name =
-                        "Tip: add yourself to the input group for keys that work on every desktop and tell keypad keys apart. See the README.".into();
-                }
                 self.cmds.hotkeys = Some(backend);
                 self.cmds.hotkey_rx = Some(rx);
             }
             Err(_) if std::env::var_os("YAPPATONE_SNAPSHOT").is_some() => self.cmds.backend_name.clear(),
             Err(e) => {
                 log::warn!("global hotkeys: {e:#}");
-                self.cmds.backend_name = format!("Global hotkeys aren't available. {e}");
+                self.cmds.backend_name = if cfg!(target_os = "linux") {
+                    "Keys only work while Yappatone's window is active. For keys that work everywhere, add yourself to the input group (see the README).".into()
+                } else {
+                    format!("Keys only work while Yappatone's window is active. {e}")
+                };
             }
         }
         self.register_hotkeys();
@@ -392,30 +396,34 @@ impl App {
     }
 
     fn register_hotkeys(&mut self) {
-        let mut bindings: Vec<(Binding, Hotkey)> = Vec::new();
+        let desktop = self.cmds.hotkeys.as_ref().is_some_and(|b| b.desktop_keys());
+        let mut bindings: Vec<(Binding, Option<Hotkey>)> = Vec::new();
         for c in self.cmds.set.active() {
             if let Some(hk) = &c.hotkey {
-                bindings.push((Binding::Command(c.id.clone()), hk.clone()));
+                bindings.push((Binding::Command(c.id.clone()), Some(hk.clone())));
             }
         }
         for e in &self.board.library.sounds {
             if let Some(hk) = e.hotkey.as_deref().and_then(|h| h.parse::<Hotkey>().ok()) {
-                bindings.push((Binding::Sound(e.id.clone()), hk));
+                bindings.push((Binding::Sound(e.id.clone()), Some(hk)));
             }
         }
         for (name, hk) in &self.settings.voice_hotkeys {
             if let Ok(hk) = hk.parse::<Hotkey>() {
-                bindings.push((Binding::Voice(name.clone()), hk));
+                bindings.push((Binding::Voice(name.clone()), Some(hk)));
             }
         }
-        for (id, hk) in &self.settings.keybinds {
-            if let (Some(id), Ok(hk)) = (crate::keys::app_key(id), hk.parse::<Hotkey>()) {
+        // Yappatone's own actions. With desktop shortcuts they're all registered, and their
+        // keys are picked in the desktop's settings (a key set here before is suggested).
+        for (id, _, _) in crate::keys::APP_KEYS {
+            let hk = self.settings.keybinds.get(*id).and_then(|h| h.parse::<Hotkey>().ok());
+            if desktop || hk.is_some() {
                 bindings.push((Binding::AppKey(id), hk));
             }
         }
         if self.settings.listen.mode == 1
             && let Some(hk) = self.settings.listen.push_to_talk.as_deref().and_then(|h| h.parse::<Hotkey>().ok()) {
-                bindings.push((Binding::PushToTalk, hk));
+                bindings.push((Binding::PushToTalk, Some(hk)));
             }
         if bindings == self.cmds.bindings {
             return;
@@ -431,21 +439,26 @@ impl App {
             let (name, description) = match binding {
                 Binding::Command(id) => (
                     format!("command.{id}"),
-                    self.cmds.set.find(id).map(|c| c.name.clone()).unwrap_or_else(|| "Command".into()),
+                    format!("Voice command: {}", self.cmds.set.find(id).map(|c| c.name.as_str()).unwrap_or("command")),
                 ),
                 Binding::Sound(id) => (
                     format!("sound.{id}"),
-                    format!("Play {}", self.board.library.get(id).map(|e| e.name.as_str()).unwrap_or("sound")),
+                    format!("Soundboard sound: {}", self.board.library.get(id).map(|e| e.name.as_str()).unwrap_or("sound")),
                 ),
-                Binding::Voice(name) => (format!("voice.{name}"), format!("Switch to {name}")),
+                Binding::Voice(name) => (format!("voice.{name}"), format!("Voice: {name}")),
                 Binding::PushToTalk => ("listen.hold".into(), "Hold to give voice commands".into()),
                 Binding::AppKey(id) => (
                     format!("app.{id}"),
                     crate::keys::APP_KEYS.iter().find(|(k, _, _)| k == id).map(|(_, n, _)| (*n).to_string()).unwrap_or_default(),
                 ),
             };
-            if let Err(e) = backend.register_named(i as u32, &name, &description, hk) {
-                errors.push(format!("{}: {e}", hk.label()));
+            let result = match (binding, hk) {
+                (Binding::AppKey(_), hk) => backend.register_desktop(i as u32, &name, &description, hk.as_ref()),
+                (_, Some(hk)) => backend.register_named(i as u32, &name, &description, hk),
+                (_, None) => Ok(()),
+            };
+            if let Err(e) = result {
+                errors.push(format!("{description}: {e}"));
             }
         }
         if let Err(e) = backend.commit() {
@@ -457,7 +470,53 @@ impl App {
         }
     }
 
-    /// Every key in use, as (label, what it does), to spot clashes.
+    /// Whether the desktop sets the keys of Yappatone's own actions.
+    pub(crate) fn desktop_keys(&self) -> bool {
+        self.cmds.hotkeys.as_ref().is_some_and(|b| b.desktop_keys())
+    }
+
+    /// The key the desktop gives one of Yappatone's actions ("" when it has none).
+    pub(crate) fn desktop_key(&self, app_key: &str) -> String {
+        self.cmds
+            .hotkeys
+            .as_ref()
+            .and_then(|b| b.desktop_status().triggers.get(&format!("app.{app_key}")).cloned())
+            .unwrap_or_default()
+    }
+
+    /// A key pressed or released in Yappatone's window. Without global hotkeys these are the
+    /// only keys there are.
+    pub(crate) fn window_key(&mut self, text: &str, mods: Modifiers, pressed: bool) {
+        if self.cmds.hotkeys.is_some() || self.cmds.capture.is_some() {
+            return;
+        }
+        let Some(info) = key_from_slint(text) else { return };
+        let code = yappatone_commands::hotkeys::held_keypad_key().and_then(keys::lookup).unwrap_or(info).code.to_string();
+        if pressed {
+            let hk = Hotkey::new(mods, &code);
+            let ids: Vec<u32> = self
+                .cmds
+                .bindings
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, k))| k.as_ref() == Some(&hk))
+                .map(|(i, _)| i as u32)
+                .collect();
+            if ids.is_empty() || self.cmds.window_held.iter().any(|(c, _)| *c == code) {
+                return; // not bound, or auto-repeat
+            }
+            self.cmds.window_held.push((code, ids.clone()));
+            for id in ids {
+                self.on_hotkey(HotkeyEvent { id, pressed: true });
+            }
+        } else if let Some(i) = self.cmds.window_held.iter().position(|(c, _)| *c == code) {
+            let (_, ids) = self.cmds.window_held.remove(i);
+            for id in ids {
+                self.on_hotkey(HotkeyEvent { id, pressed: false });
+            }
+        }
+    }
+
     pub(crate) fn hotkey_uses(&self) -> Vec<(String, String)> {
         let mut uses = Vec::new();
         let label = |h: &str| h.parse::<Hotkey>().ok().map(|h| h.label());
@@ -739,6 +798,30 @@ impl App {
         }
     }
 
+    /// A bound key went down or up.
+    fn on_hotkey(&mut self, ev: HotkeyEvent) {
+        let Some((binding, _)) = self.cmds.bindings.get(ev.id as usize).cloned() else { return };
+        match binding {
+            Binding::Command(id) => self.run_command(&id, ev.pressed),
+            Binding::Sound(id) => {
+                let mode = self.board.library.get(&id).map(|e| e.mode).unwrap_or_default();
+                if ev.pressed {
+                    self.play_sound(&id, false);
+                } else if mode == PlayMode::Hold {
+                    self.stop_sound(&id);
+                }
+            }
+            Binding::Voice(name) if ev.pressed => self.perform(Action::SetVoice { voice: name }),
+            Binding::Voice(_) => {}
+            Binding::AppKey(id) => self.run_app_key(id, ev.pressed),
+            Binding::PushToTalk => {
+                if let Some(l) = &self.cmds.listener {
+                    l.set_active(ev.pressed);
+                }
+            }
+        }
+    }
+
     pub(crate) fn commands_tick(&mut self) {
         // A key recorded from the keyboard for the "set key" dialog.
         if self.cmds.physical_capture
@@ -746,41 +829,27 @@ impl App {
         {
             self.finish_capture(Some(hk));
         }
-        // Shortcuts the desktop registered without a key.
+        // What the desktop's shortcut system assigned.
         if let Some(b) = self.cmds.hotkeys.as_ref() {
-            let (n, missing) = b.unassigned();
-            if n != self.cmds.unassigned_seen {
-                self.cmds.unassigned_seen = n;
-                let text = if missing.is_empty() { String::new() } else { format!("No key from your desktop yet: {}", missing.join(", ")) };
-                if !missing.is_empty() {
+            let st = b.desktop_status();
+            if st.generation != self.cmds.unassigned_seen {
+                self.cmds.unassigned_seen = st.generation;
+                let text = if st.missing.is_empty() {
+                    String::new()
+                } else {
+                    format!("No key from your desktop yet: {}", st.missing.join(", "))
+                };
+                if !st.missing.is_empty() {
                     self.toast("Some keys weren't set up by your desktop. See the Keys page.", true);
                 }
                 self.ui().global::<KeysState>().set_desktop_missing(text.into());
+                self.refresh_keys();
             }
         }
         // Hotkeys.
         let events: Vec<HotkeyEvent> = self.cmds.hotkey_rx.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
         for ev in events {
-            let Some((binding, _)) = self.cmds.bindings.get(ev.id as usize).cloned() else { continue };
-            match binding {
-                Binding::Command(id) => self.run_command(&id, ev.pressed),
-                Binding::Sound(id) => {
-                    let mode = self.board.library.get(&id).map(|e| e.mode).unwrap_or_default();
-                    if ev.pressed {
-                        self.play_sound(&id, false);
-                    } else if mode == PlayMode::Hold {
-                        self.stop_sound(&id);
-                    }
-                }
-                Binding::Voice(name) if ev.pressed => self.perform(Action::SetVoice { voice: name }),
-                Binding::Voice(_) => {}
-                Binding::AppKey(id) => self.run_app_key(id, ev.pressed),
-                Binding::PushToTalk => {
-                    if let Some(l) = &self.cmds.listener {
-                        l.set_active(ev.pressed);
-                    }
-                }
-            }
+            self.on_hotkey(ev);
         }
         // Recognition.
         let heard: Vec<ListenerEvent> = self.cmds.listener.as_ref().map(|l| l.events().try_iter().collect()).unwrap_or_default();

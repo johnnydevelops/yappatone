@@ -249,139 +249,151 @@ export component AppWindow inherits Window {
     changed width => { WindowInfo.width = self.width; }
     changed height => { WindowInfo.height = self.height; }
 
-    VerticalLayout {
-        // ---------- Top: logo, display, switches ----------
-        Rectangle {
-            height: 96px;
-            background: Theme.casing-deep;
-            HorizontalLayout {
-                padding: 12px;
-                spacing: 14px;
-                // Logo with a speaker grille.
-                HorizontalLayout {
-                    spacing: 10px;
-                    Rectangle {
-                        width: 30px;
-                        for i in 12: Rectangle {
-                            x: mod(i, 3) * 11px;
-                            y: (parent.height - 41px) / 2 + floor(i / 3) * 11px;
-                            width: 7px;
-                            height: 7px;
-                            border-radius: 3.5px;
-                            background: Theme.panel-raised;
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Text {
-                            text: "yappatone";
-                            font-family: Theme.display-font;
-                            font-size: 30px;
-                            color: Theme.bone;
-                        }
-                    }
-                }
-                Display {
-                    horizontal-stretch: 1;
-                    // Same size whatever it shows; the space left over decides its width.
-                    preferred-width: 380px;
-                    min-width: 380px;
-                    open-voices => { voices-popup.show(); }
-                }
-                // Switches.
-                VerticalLayout {
-                    spacing: 8px;
-                    alignment: center;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Key {
-                            text: "Voice FX";
-                            led: true;
-                            checked: AppState.voice-fx;
-
-                            clicked => { AppState.toggle-voice-fx(); }
-                        }
-                        Key {
-                            text: "Mic";
-                            led: true;
-                            checked: AppState.mic-live && !AppState.private-mode;
-
-                            clicked => { AppState.toggle-mic-live(); }
-                        }
-                        hear-key := Key {
-                            text: AppState.private-mode ? "Private" : "Hear myself";
-                            led: true;
-                            checked: AppState.hear-myself;
-                            tooltip: "Right-click for options";
-                            clicked => { AppState.toggle-hear-myself(); }
-                            right-clicked => { listen-popup.show(); }
-                        }
-                        IconKey {
-                            icon: @image-url("../assets/icons/chevron-down.svg");
-                            tooltip: "Hear myself options";
-                            clicked => { listen-popup.show(); }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: end;
-                        IconKey { icon: @image-url("../assets/icons/undo-2.svg"); tooltip: "Undo"; enabled: AppState.can-undo; clicked => { AppState.undo(); } }
-                        IconKey { icon: @image-url("../assets/icons/redo-2.svg"); tooltip: "Redo"; enabled: AppState.can-redo; clicked => { AppState.redo(); } }
-                        history-key := IconKey {
-                            icon: @image-url("../assets/icons/history.svg");
-                            tooltip: "History";
-                            enabled: AppState.history.length > 1;
-                            clicked => { history-popup.show(); }
-                        }
-                        Key {
-                            icon: @image-url("../assets/icons/save.svg");
-                            text: "Save last 30 s";
-
-                            clicked => { AppState.save-clip(); }
-                        }
-                        Key {
-                            icon: @image-url("../assets/icons/square.svg");
-                            text: "Stop sounds";
-                            checked: AppState.sounds-playing;
-                            clicked => { AppState.stop-sounds(); }
-                        }
-                    }
-                }
-            }
+    // Keys nothing else used, for in-window keys when there are no global ones.
+    window-keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            KeysState.window-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta, true);
+            reject
         }
-        HorizontalLayout {
-            vertical-stretch: 1;
-            // ---------- Navigation rail ----------
+        key-released(e) => {
+            KeysState.window-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta, false);
+            reject
+        }
+        VerticalLayout {
+            // ---------- Top: logo, display, switches ----------
             Rectangle {
-                width: 80px;
+                height: 96px;
                 background: Theme.casing-deep;
-                VerticalLayout {
-                    padding: 6px;
-                    padding-top: 2px;
-                    spacing: 4px;
-                    alignment: start;
-                    RailKey { page: 0; label: "Voice"; icon: @image-url("../assets/icons/audio-waveform.svg"); }
-                    RailKey { page: 1; label: "Sounds"; icon: @image-url("../assets/icons/layout-grid.svg"); }
-                    RailKey { page: 2; label: "Speak"; icon: @image-url("../assets/icons/message-square-text.svg"); }
-                    RailKey { page: 5; label: "Commands"; icon: @image-url("../assets/icons/command.svg"); }
-                    RailKey { page: 7; label: "Keys"; icon: @image-url("../assets/icons/keyboard.svg"); }
-                    RailKey { page: 4; label: "Scripts"; icon: @image-url("../assets/icons/code.svg"); }
-                    RailKey { page: 3; label: "Mixer"; icon: @image-url("../assets/icons/sliders-horizontal.svg"); }
-                    RailKey { page: 6; label: "Setup"; icon: @image-url("../assets/icons/settings.svg"); }
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 14px;
+                    // Logo with a speaker grille.
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            width: 30px;
+                            for i in 12: Rectangle {
+                                x: mod(i, 3) * 11px;
+                                y: (parent.height - 41px) / 2 + floor(i / 3) * 11px;
+                                width: 7px;
+                                height: 7px;
+                                border-radius: 3.5px;
+                                background: Theme.panel-raised;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: "yappatone";
+                                font-family: Theme.display-font;
+                                font-size: 30px;
+                                color: Theme.bone;
+                            }
+                        }
+                    }
+                    Display {
+                        horizontal-stretch: 1;
+                        // Same size whatever it shows; the space left over decides its width.
+                        preferred-width: 380px;
+                        min-width: 380px;
+                        open-voices => { voices-popup.show(); }
+                    }
+                    // Switches.
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Key {
+                                text: "Voice FX";
+                                led: true;
+                                checked: AppState.voice-fx;
+
+                                clicked => { AppState.toggle-voice-fx(); }
+                            }
+                            Key {
+                                text: "Mic";
+                                led: true;
+                                checked: AppState.mic-live && !AppState.private-mode;
+
+                                clicked => { AppState.toggle-mic-live(); }
+                            }
+                            hear-key := Key {
+                                text: AppState.private-mode ? "Private" : "Hear myself";
+                                led: true;
+                                checked: AppState.hear-myself;
+                                tooltip: "Right-click for options";
+                                clicked => { AppState.toggle-hear-myself(); }
+                                right-clicked => { listen-popup.show(); }
+                            }
+                            IconKey {
+                                icon: @image-url("../assets/icons/chevron-down.svg");
+                                tooltip: "Hear myself options";
+                                clicked => { listen-popup.show(); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: end;
+                            IconKey { icon: @image-url("../assets/icons/undo-2.svg"); tooltip: "Undo"; enabled: AppState.can-undo; clicked => { AppState.undo(); } }
+                            IconKey { icon: @image-url("../assets/icons/redo-2.svg"); tooltip: "Redo"; enabled: AppState.can-redo; clicked => { AppState.redo(); } }
+                            history-key := IconKey {
+                                icon: @image-url("../assets/icons/history.svg");
+                                tooltip: "History";
+                                enabled: AppState.history.length > 1;
+                                clicked => { history-popup.show(); }
+                            }
+                            Key {
+                                icon: @image-url("../assets/icons/save.svg");
+                                text: "Save last 30 s";
+
+                                clicked => { AppState.save-clip(); }
+                            }
+                            Key {
+                                icon: @image-url("../assets/icons/square.svg");
+                                text: "Stop sounds";
+                                checked: AppState.sounds-playing;
+                                clicked => { AppState.stop-sounds(); }
+                            }
+                        }
+                    }
                 }
             }
-            // ---------- Page ----------
-            Rectangle {
-                horizontal-stretch: 1;
-                background: Theme.casing;
-                if AppState.page == 0: VoicePage {}
-                if AppState.page == 1: SoundboardPage {}
-                if AppState.page == 2: SpeakPage {}
-                if AppState.page == 3: MixerPage {}
-                if AppState.page == 4: ScriptsPage {}
-                if AppState.page == 5: CommandsPage {}
-                if AppState.page == 6: SettingsPage {}
-                if AppState.page == 7: KeysPage {}
+            HorizontalLayout {
+                vertical-stretch: 1;
+                // ---------- Navigation rail ----------
+                Rectangle {
+                    width: 80px;
+                    background: Theme.casing-deep;
+                    VerticalLayout {
+                        padding: 6px;
+                        padding-top: 2px;
+                        spacing: 4px;
+                        alignment: start;
+                        RailKey { page: 0; label: "Voice"; icon: @image-url("../assets/icons/audio-waveform.svg"); }
+                        RailKey { page: 1; label: "Sounds"; icon: @image-url("../assets/icons/layout-grid.svg"); }
+                        RailKey { page: 2; label: "Speak"; icon: @image-url("../assets/icons/message-square-text.svg"); }
+                        RailKey { page: 5; label: "Commands"; icon: @image-url("../assets/icons/command.svg"); }
+                        RailKey { page: 7; label: "Keys"; icon: @image-url("../assets/icons/keyboard.svg"); }
+                        RailKey { page: 4; label: "Scripts"; icon: @image-url("../assets/icons/code.svg"); }
+                        RailKey { page: 3; label: "Mixer"; icon: @image-url("../assets/icons/sliders-horizontal.svg"); }
+                        RailKey { page: 6; label: "Setup"; icon: @image-url("../assets/icons/settings.svg"); }
+                    }
+                }
+                // ---------- Page ----------
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Theme.casing;
+                    if AppState.page == 0: VoicePage {}
+                    if AppState.page == 1: SoundboardPage {}
+                    if AppState.page == 2: SpeakPage {}
+                    if AppState.page == 3: MixerPage {}
+                    if AppState.page == 4: ScriptsPage {}
+                    if AppState.page == 5: CommandsPage {}
+                    if AppState.page == 6: SettingsPage {}
+                    if AppState.page == 7: KeysPage {}
+                }
             }
         }
     }

@@ -37,10 +37,6 @@ fn later(ui: AppWindow, f: impl FnOnce(AppWindow) + 'static) {
     });
 }
 
-pub fn app_key(id: &str) -> Option<&'static str> {
-    APP_KEYS.iter().find(|(k, _, _)| *k == id).map(|(k, _, _)| *k)
-}
-
 impl App {
     /// A keybind went down or up.
     pub(crate) fn run_app_key(&mut self, id: &str, pressed: bool) {
@@ -96,9 +92,14 @@ impl App {
     pub(crate) fn refresh_keys(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let uses = self.hotkey_uses();
+        let desktop = self.desktop_keys();
         let rows: Vec<KeyRow> = APP_KEYS
             .iter()
             .map(|(id, name, desc)| {
+                if desktop {
+                    // The desktop picks these keys: show what it assigned.
+                    return KeyRow { name: (*name).into(), description: (*desc).into(), key: self.desktop_key(id).into(), conflict: "".into() };
+                }
                 let hk = self.settings.keybinds.get(*id).and_then(|h| h.parse::<Hotkey>().ok());
                 let conflict = hk
                     .as_ref()
@@ -117,6 +118,7 @@ impl App {
             .collect();
         let s = ui.global::<KeysState>();
         s.set_rows(ModelRc::new(VecModel::from(rows)));
+        s.set_desktop(desktop);
         s.set_backend(self.cmds.backend_name.clone().into());
     }
 }
@@ -140,6 +142,9 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         }
     });
     on!(s, on_open_desktop_settings, app, |a| a.open_desktop_shortcuts());
+    on!(s, on_window_key, app, |a, text, ctrl, alt, shift, meta, pressed| {
+        a.window_key(&text, yappatone_commands::Modifiers { ctrl, alt, shift, meta }, pressed);
+    });
     on!(s, on_clear_key, app, |a, i| {
         if let Some((id, _, _)) = APP_KEYS.get(i as usize) {
             a.settings.keybinds.remove(*id);

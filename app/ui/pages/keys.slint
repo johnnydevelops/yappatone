@@ -18,6 +18,10 @@ export global KeysState {
     // Non-empty when the desktop registered some keys without assigning them.
     in property <string> desktop-missing;
     callback open-desktop-settings();
+    // Keys are picked in the desktop's shortcut settings; rows show what it assigned.
+    in property <bool> desktop;
+    // A key pressed or released in the window: text, ctrl, alt, shift, meta, pressed.
+    callback window-key(string, bool, bool, bool, bool, bool);
     callback set-key(int);
     callback clear-key(int);
 }
@@ -30,7 +34,22 @@ export component KeysPage inherits Rectangle {
                 padding: 16px;
                 spacing: 10px;
                 Header { text: "Keys"; }
-                if KeysState.backend != "": Text { text: KeysState.backend; color: Theme.text-faint; font-size: Theme.size-small; }
+                if KeysState.backend != "": Text { text: KeysState.backend; color: Theme.text-faint; font-size: Theme.size-small; wrap: word-wrap; }
+                if KeysState.desktop: HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: "These keys are set in your desktop's shortcut settings.";
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    Key {
+                        icon: @image-url("../../assets/icons/settings.svg");
+                        text: "Open shortcut settings";
+                        clicked => { KeysState.open-desktop-settings(); }
+                    }
+                }
                 if KeysState.desktop-missing != "": Rectangle {
                     border-radius: 8px;
                     background: Theme.casing-deep;
@@ -73,7 +92,14 @@ export component KeysPage inherits Rectangle {
                                     Text { text: r.name; color: Theme.text; font-weight: 600; }
                                     if r.conflict != "": Text { text: r.conflict; color: Theme.warn; font-size: Theme.size-small; overflow: elide; }
                                 }
-                                Key {
+                                if KeysState.desktop: Text {
+                                    vertical-alignment: center;
+                                    text: r.key == "" ? "No key" : r.key;
+                                    color: r.key == "" ? Theme.text-faint : Theme.text;
+                                    font-weight: r.key == "" ? 400 : 600;
+                                }
+                                if KeysState.desktop: Rectangle { width: 6px; }
+                                if !KeysState.desktop: Key {
                                     height: Theme.row + 3px;
                                     y: (parent.height - self.height) / 2;
                                     icon: @image-url("../../assets/icons/keyboard.svg");
@@ -81,14 +107,14 @@ export component KeysPage inherits Rectangle {
                                     bone: r.key != "";
                                     clicked => { KeysState.set-key(i); }
                                 }
-                                if r.key != "": IconKey {
+                                if !KeysState.desktop && r.key != "": IconKey {
                                     height: Theme.row;
                                     y: (parent.height - self.height) / 2;
                                     icon: @image-url("../../assets/icons/x.svg");
                                     tooltip: "Remove this key";
                                     clicked => { KeysState.clear-key(i); }
                                 }
-                                if r.key == "": Rectangle { width: Theme.row; }
+                                if !KeysState.desktop && r.key == "": Rectangle { width: Theme.row; }
                             }
                         }
                     }
