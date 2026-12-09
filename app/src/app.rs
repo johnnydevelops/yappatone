@@ -75,7 +75,7 @@ impl App {
             ("Voice".into(), "Your voice after effects".into(), ParamSpec::float("voice", "Voice", -60.0, 12.0, 0.0, "dB")),
             ("Sounds to mic".into(), "Soundboard and TTS in the virtual mic".into(), ParamSpec::float("sfx_mic", "Sounds", -60.0, 12.0, 0.0, "dB")),
             ("Sounds to me".into(), "Soundboard and TTS in your headphones".into(), ParamSpec::float("sfx_me", "Sounds", -60.0, 12.0, -6.0, "dB")),
-            ("Listen to self".into(), "Your voice in your headphones".into(), ParamSpec::float("sidetone", "Self", -60.0, 12.0, 0.0, "dB")),
+            ("Hear myself".into(), "Your voice in your headphones".into(), ParamSpec::float("sidetone", "Self", -60.0, 12.0, 0.0, "dB")),
             ("Headphones".into(), "Everything you hear".into(), ParamSpec::float("monitor", "Monitor", -60.0, 12.0, 0.0, "dB")),
             ("App audio".into(), "Apps passed through (see the right)".into(), ParamSpec::float("passthrough", "Apps", -60.0, 12.0, 0.0, "dB")),
         ];

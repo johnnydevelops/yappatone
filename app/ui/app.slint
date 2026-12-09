@@ -140,7 +140,11 @@ component Display inherits Rectangle {
             overflow: elide;
         }
         if AppState.toast == "": VerticalLayout {
-            width: 190px;
+            // Shrinks on narrow windows; the waveform gets what's left.
+            min-width: 120px;
+            preferred-width: 190px;
+            max-width: 190px;
+            horizontal-stretch: 0;
             spacing: 2px;
             HorizontalLayout {
                 spacing: 6px;
@@ -280,8 +284,8 @@ export component AppWindow inherits Window {
                 Display {
                     horizontal-stretch: 1;
                     // Same size whatever it shows; the space left over decides its width.
-                    preferred-width: 400px;
-                    min-width: 400px;
+                    preferred-width: 380px;
+                    min-width: 380px;
                     open-voices => { voices-popup.show(); }
                 }
                 // Switches.

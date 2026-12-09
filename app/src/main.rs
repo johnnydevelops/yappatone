@@ -88,6 +88,9 @@ fn main() -> anyhow::Result<()> {
         if std::env::var_os("YAPPATONE_SNAPSHOT_SELECT").is_some() {
             app.borrow_mut().demo_select_first(std::env::var_os("YAPPATONE_SNAPSHOT_EDITOR").is_some());
         }
+        if let Some(w) = std::env::var("YAPPATONE_SNAPSHOT_WIDTH").ok().and_then(|w| w.parse::<f32>().ok()) {
+            ui.window().set_size(slint::LogicalSize::new(w, 720.0));
+        }
         if let Ok(msg) = std::env::var("YAPPATONE_SNAPSHOT_TOAST") {
             app.borrow_mut().toast(&msg, false);
         }

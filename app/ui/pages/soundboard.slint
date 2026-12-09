@@ -564,6 +564,8 @@ export component SoundboardPage inherits Rectangle {
     property <length> pad-w: SoundState.size == 0 ? 124px : SoundState.size == 1 ? 164px : 214px;
     property <length> pad-h: SoundState.size == 0 ? 64px : SoundState.size == 1 ? 86px : 112px;
     property <length> gap: 10px;
+    // The side panel narrows with the window.
+    property <length> side-w: clamp(root.width * 0.3, 280px, 340px);
 
     HorizontalLayout {
         padding: 10px;
@@ -575,7 +577,6 @@ export component SoundboardPage inherits Rectangle {
                 spacing: 6px;
                 height: Theme.row + 3px;
                 Key { bone: true; icon: @image-url("../../assets/icons/plus.svg"); text: "Add sounds"; clicked => { SoundState.add-sounds(); } }
-                Key { icon: @image-url("../../assets/icons/square.svg"); text: "Stop sounds"; clicked => { SoundState.stop-all(); } }
                 Key { text: "To mic"; led: true; checked: SoundState.to-mic;  clicked => { SoundState.toggle-to-mic(); } }
                 Field {
                     placeholder: "Search sounds";
@@ -583,7 +584,7 @@ export component SoundboardPage inherits Rectangle {
                     horizontal-stretch: 1;
                     edited(t) => { SoundState.set-search(t); }
                 }
-                Key { icon: @image-url("../../assets/icons/volume-2.svg"); text: "Match loudness"; tooltip: "Make the sounds in this tab equally loud"; clicked => { SoundState.normalize(); } }
+                IconKey { icon: @image-url("../../assets/icons/volume-2.svg"); tooltip: "Match loudness in this tab"; clicked => { SoundState.normalize(); } }
                 Key { icon: @image-url("../../assets/icons/globe.svg"); text: "Online"; led: true; checked: SoundState.online; clicked => { SoundState.toggle-online(); } }
 
             }
@@ -617,15 +618,19 @@ export component SoundboardPage inherits Rectangle {
                 IconKey { icon: @image-url("../../assets/icons/pencil.svg"); tooltip: "Rename or delete this tab"; clicked => { tab-popup.show(); } }
                 Rectangle { horizontal-stretch: 1; }
                 Dropdown {
-                    width: 118px;
-                    icon: @image-url("../../assets/icons/layout-grid.svg");
+                    width: Theme.row;
+                    icon-only: true;
+                    tooltip: "View";
+                    icon: SoundState.size == 3 ? @image-url("../../assets/icons/list.svg") : @image-url("../../assets/icons/layout-grid.svg");
                     choices: ["Small pads", "Pads", "Large pads", "List"];
                     current: SoundState.size;
                     selected(i) => { SoundState.set-size(i); }
                 }
                 Dropdown {
-                    width: 132px;
-                    icon: @image-url("../../assets/icons/list.svg");
+                    width: Theme.row;
+                    icon-only: true;
+                    tooltip: "Sort";
+                    icon: @image-url("../../assets/icons/arrow-down-wide-narrow.svg");
                     choices: ["Date added", "Newest first", "Name", "Length", "Colour"];
                     current: SoundState.sort;
                     selected(i) => { SoundState.set-sort(i); }
@@ -734,10 +739,10 @@ export component SoundboardPage inherits Rectangle {
             }
         }
         // The side panel is always there, so nothing shifts when you select a sound.
-        if SoundState.online: OnlinePanel { width: 320px; }
-        if !SoundState.online && SoundState.has-selection: Inspector { width: 320px; }
+        if SoundState.online: OnlinePanel { width: root.side-w; }
+        if !SoundState.online && SoundState.has-selection: Inspector { width: root.side-w; }
         if !SoundState.online && !SoundState.has-selection: Panel {
-            width: 320px;
+            width: root.side-w;
             Text {
                 text: "Select a sound to see its settings";
                 color: Theme.text-faint;

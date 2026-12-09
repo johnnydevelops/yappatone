@@ -1,5 +1,5 @@
 // Parameter controls: the drag-to-edit value field and a dropdown.
-import { Theme } from "../theme.slint";
+import { Theme, TooltipState } from "../theme.slint";
 
 // Mirrors yappatone_core::params::ParamKind.
 export enum ParamKind { float, int, toggle, choice }
@@ -29,11 +29,14 @@ export component Dropdown inherits Rectangle {
     in property <string> label;
     in property <image> icon;
     in property <bool> flat: false;
+    // A square key showing only the icon; the menu still lists the choices.
+    in property <bool> icon-only: false;
+    in property <string> tooltip;
     in property <string> display: root.current >= 0 && root.current < root.choices.length ? root.choices[root.current] : "";
     callback selected(int);
 
     min-height: Theme.row;
-    min-width: 90px;
+    min-width: root.icon-only ? Theme.row : 90px;
     vertical-stretch: 0;
     max-height: 36px;
     border-radius: Theme.r-groove;
@@ -41,7 +44,13 @@ export component Dropdown inherits Rectangle {
     border-width: root.flat ? 1px : 0px;
     border-color: Theme.line;
 
-    HorizontalLayout {
+    if root.icon-only: Image {
+        source: root.icon;
+        width: 15px;
+        height: 15px;
+        colorize: Theme.text;
+    }
+    if !root.icon-only: HorizontalLayout {
         padding-left: 9px;
         padding-right: 6px;
         spacing: 6px;
@@ -74,8 +83,21 @@ export component Dropdown inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { popup.show(); }
     }
+    // Tooltip, through the window's shared tooltip layer.
+    property <bool> show-tip: ta.has-hover && root.tooltip != "";
+    changed show-tip => {
+        if (self.show-tip) {
+            TooltipState.text = root.tooltip;
+            TooltipState.x = root.absolute-position.x;
+            TooltipState.y = root.absolute-position.y;
+            TooltipState.anchor-height = root.height;
+        } else if (TooltipState.text == root.tooltip) {
+            TooltipState.text = "";
+        }
+    }
     popup := PopupWindow {
-        x: 0;
+        // Square icon keys sit at the right, so open their menu leftwards.
+        x: root.icon-only ? root.width - self.width : 0;
         y: root.height + 2px;
         width: max(root.width, 180px);
         // Sized from the item count (26px rows + 8px padding), scrolling past 360px.

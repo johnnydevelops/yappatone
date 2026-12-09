@@ -91,7 +91,7 @@ mod imp {
             }
             // Our own streams don't always carry our pid (PipeWire native streams).
             let is_ours = |k: &str| prop(p, k).is_some_and(|v| v.to_ascii_lowercase().contains("yappatone"));
-            if is_ours("application.process.binary") || is_ours("application.name") {
+            if is_ours("application.process.binary") || is_ours("application.name") || is_ours("node.name") {
                 continue;
             }
             let name = prop(p, "application.name").or_else(|| prop(p, "node.name")).unwrap_or_else(|| format!("Stream {}", i.index));
