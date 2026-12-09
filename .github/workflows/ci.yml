@@ -3,13 +3,37 @@ name: CI
 on:
   push:
     branches: [master]
+    paths-ignore: ["**.md", "docs/**", "LICENSE", "packaging/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE", "packaging/**"]
+
+# A newer push makes older runs of the same branch pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
-  build:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config clang libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libxkbcommon-dev libfontconfig1-dev libx11-dev libxi-dev libxtst-dev libudev-dev
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked --profile ci -- -D warnings
+
+  test:
     strategy:
       fail-fast: false
       matrix:
@@ -18,8 +42,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -27,7 +49,5 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config clang libasound2-dev libpulse-dev libpipewire-0.3-dev \
             libxkbcommon-dev libfontconfig1-dev libx11-dev libxi-dev libxtst-dev libudev-dev
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --locked --profile ci

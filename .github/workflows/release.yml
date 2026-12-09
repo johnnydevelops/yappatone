@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -31,7 +32,7 @@ jobs:
           mkdir -p $name/docs
           cp target/release/yappatone README.md LICENSE THIRD_PARTY.md $name/
           cp docs/*.md $name/docs/
-          cp packaging/linux/yappatone.desktop packaging/linux/yappatone.svg $name/
+          cp packaging/linux/io.github.yappatone.Yappatone.desktop packaging/linux/io.github.yappatone.Yappatone.svg $name/
           tar czf $name.tar.gz $name
       - uses: softprops/action-gh-release@v2
         with:
@@ -43,6 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release -p yappatone
       - name: Package

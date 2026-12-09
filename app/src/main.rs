@@ -6,6 +6,7 @@ mod app;
 mod audio;
 mod autostart;
 mod commands_ui;
+mod desktop;
 mod online;
 mod passthrough_ui;
 mod scripts_ui;
@@ -13,6 +14,7 @@ mod soundboard;
 mod tts_ui;
 mod work;
 mod settings;
+mod tray;
 mod util;
 mod voice;
 
@@ -38,6 +40,10 @@ fn main() -> anyhow::Result<()> {
         }
         default_hook(info);
     }));
+    // Before hotkeys start: the desktop portal checks Yappatone's app id against this entry.
+    if std::env::var_os("YAPPATONE_SNAPSHOT").is_none() {
+        desktop::ensure_entry();
+    }
     let ui = AppWindow::new()?;
     let app = app::App::new(&ui);
 
@@ -85,19 +91,38 @@ fn main() -> anyhow::Result<()> {
         log::warn!("couldn't install the exit handler: {e}");
     }
 
-    // Started at login: open minimized.
-    let _minimize_timer = std::env::args().any(|a| a == autostart::MINIMIZED_FLAG).then(|| {
+    // Started at login: go straight to the tray (or open minimized if there's no tray).
+    let start_hidden = std::env::args().any(|a| a == autostart::MINIMIZED_FLAG);
+    if !start_hidden {
+        ui.show()?;
+    }
+    {
+        let app = app.clone();
         let weak = ui.as_weak();
-        let t = slint::Timer::default();
-        t.start(slint::TimerMode::SingleShot, Duration::from_millis(100), move || {
-            if let Some(ui) = weak.upgrade() {
+        // The tray needs a running event loop (Windows, macOS), so create it from the loop.
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            let has_tray = app.borrow_mut().start_tray();
+            if start_hidden
+                && !has_tray
+                && let Some(ui) = weak.upgrade()
+            {
+                let _ = ui.show();
                 ui.window().set_minimized(true);
             }
         });
-        t
-    });
+    }
+    {
+        let app = app.clone();
+        ui.window().on_close_requested(move || {
+            // Hiding keeps the app (and the audio) running; closing without a tray quits.
+            if app.try_borrow_mut().map(|mut a| a.close_requested()).is_err() {
+                let _ = slint::quit_event_loop();
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
 
-    ui.run()?;
+    slint::run_event_loop_until_quit()?;
     app.borrow_mut().shutdown();
     Ok(())
 }

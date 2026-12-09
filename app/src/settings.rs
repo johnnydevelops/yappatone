@@ -85,6 +85,8 @@ pub struct Settings {
     pub page: i32,
     /// Soundboard pad size: 0 small, 1 medium, 2 large.
     pub pad_size: i32,
+    /// Closing the window keeps Yappatone running in the tray.
+    pub close_to_tray: bool,
     /// The soundboard tab that was open.
     pub sound_tab: String,
     /// The online sound search provider that was picked.
@@ -152,6 +154,7 @@ impl Default for Settings {
             tts: TtsConfig::default(),
             page: 0,
             pad_size: 1,
+            close_to_tray: true,
             sound_tab: String::new(),
             online_provider: 0,
             sounds_to_mic: true,

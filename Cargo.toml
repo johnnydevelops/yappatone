@@ -36,3 +36,12 @@ opt-level = 3
 strip = true
 lto = "thin"
 codegen-units = 4
+
+# Used by CI: no optimisation or debug info for dependencies, so builds are much faster.
+[profile.ci]
+inherits = "dev"
+debug = false
+incremental = false
+
+[profile.ci.package."*"]
+opt-level = 0

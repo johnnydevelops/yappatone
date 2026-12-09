@@ -38,6 +38,8 @@ export global SettingsState {
     in property <string> data-dir;
     in property <string> version;
     in property <bool> autostart;
+    in property <bool> has-tray;
+    in property <bool> close-to-tray;
 
     callback select-host(int);
     callback select-input(int);
@@ -54,6 +56,7 @@ export global SettingsState {
     callback browse-path(int);
     callback download-path(int);
     callback set-autostart(bool);
+    callback set-close-to-tray(bool);
 }
 
 component Row inherits HorizontalLayout {
@@ -171,9 +174,25 @@ export component SettingsPage inherits Rectangle {
             Row {
                 label: "";
                 Check {
-                    text: "Start Yappatone when I log in (minimized)";
+                    text: SettingsState.has-tray ? "Start Yappatone when I log in (in the tray)" : "Start Yappatone when I log in (minimized)";
                     checked: SettingsState.autostart;
                     toggled(on) => { SettingsState.set-autostart(on); }
+                }
+            }
+            Row {
+                label: "";
+                Check {
+                    text: "Keep running in the tray when I close the window";
+                    checked: SettingsState.close-to-tray;
+                    toggled(on) => { SettingsState.set-close-to-tray(on); }
+                }
+            }
+            if !SettingsState.has-tray: Row {
+                label: "";
+                DimLabel {
+                    text: "Your desktop has no tray area, so closing the window quits. (On GNOME, the AppIndicator extension adds one.)";
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
                 }
             }
 

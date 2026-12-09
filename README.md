@@ -26,7 +26,7 @@ It runs on **Linux** and **Windows**; macOS is on the way.
 
 Download the latest version for your system from the [releases page](https://github.com/johnnydevelops/yappatone/releases) and unpack it:
 
-- **Linux:** run `yappatone` from the unpacked folder. To get it in your app menu, copy `yappatone.desktop` to `~/.local/share/applications/` and the program somewhere on your `PATH`.
+- **Linux:** run `yappatone` from the unpacked folder. It adds itself to your app menu the first time it runs (and updates that entry if you move the folder).
 - **Windows:** run `yappatone.exe`. Windows may warn you the first time because the program isn't signed yet; choose *More info*, then *Run anyway*.
 
 You can also [build it yourself](#build-it-yourself).

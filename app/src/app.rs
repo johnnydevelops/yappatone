@@ -56,6 +56,7 @@ pub struct App {
     pub(crate) cmds: crate::commands_ui::Cmds,
     pub(crate) scripts: crate::scripts_ui::Scripts,
     pub(crate) pass: crate::passthrough_ui::Pass,
+    pub(crate) tray: Option<crate::tray::Tray>,
     pub(crate) work_tx: std::sync::mpsc::Sender<crate::work::Work>,
     pub(crate) work_rx: std::sync::mpsc::Receiver<crate::work::Work>,
 }
@@ -116,6 +117,7 @@ impl App {
             cmds: Default::default(),
             scripts: Default::default(),
             pass: Default::default(),
+            tray: None,
             work_tx,
             work_rx,
         };
@@ -582,12 +584,68 @@ impl App {
         s.set_data_dir(self.paths.root.display().to_string().into());
         s.set_version(env!("CARGO_PKG_VERSION").into());
         s.set_autostart(crate::autostart::is_enabled());
+        s.set_has_tray(self.tray.is_some());
+        s.set_close_to_tray(self.settings.close_to_tray);
     }
 
     // ---------- periodic work ----------
 
+    /// Create the tray icon (once the event loop runs). Returns whether there is one.
+    pub fn start_tray(&mut self) -> bool {
+        if std::env::var_os("YAPPATONE_SNAPSHOT").is_some() {
+            return false;
+        }
+        match crate::tray::Tray::new() {
+            Ok(t) => self.tray = Some(t),
+            Err(e) => log::info!("no tray icon: {e:#}"),
+        }
+        self.refresh_settings();
+        self.tray.is_some()
+    }
+
+    /// The window's close button: hide to the tray, or quit.
+    pub fn close_requested(&mut self) -> bool {
+        let to_tray = self.tray.is_some() && self.settings.close_to_tray;
+        if !to_tray {
+            let _ = slint::quit_event_loop();
+        }
+        to_tray
+    }
+
+    pub(crate) fn show_window(&self) {
+        if let Some(ui) = self.ui.upgrade() {
+            let _ = ui.show();
+            ui.window().set_minimized(false);
+        }
+    }
+
+    fn tray_tick(&mut self) {
+        let Some(tray) = &self.tray else { return };
+        let f = self.settings.flags;
+        tray.sync(f.mic_live, f.voice_fx, f.hear_myself);
+        for action in tray.actions() {
+            use crate::tray::TrayAction::*;
+            match action {
+                Show => self.show_window(),
+                ToggleMic => self.settings.flags.mic_live = !self.settings.flags.mic_live,
+                ToggleFx => self.settings.flags.voice_fx = !self.settings.flags.voice_fx,
+                ToggleHear => self.settings.flags.hear_myself = !self.settings.flags.hear_myself,
+                StopSounds => self.audio.send(EngineCmd::StopAll),
+                Quit => {
+                    let _ = slint::quit_event_loop();
+                }
+            }
+            if matches!(action, ToggleMic | ToggleFx | ToggleHear) {
+                self.audio.set_flags(self.settings.flags);
+                self.settings_dirty = true;
+                self.refresh_flags();
+            }
+        }
+    }
+
     pub fn tick(&mut self) {
         self.handle_work();
+        self.tray_tick();
         self.board_tick();
         self.tts_tick();
         self.commands_tick();
@@ -1279,6 +1337,11 @@ fn wire_settings(ui: &AppWindow, app: &Shared) {
         set_tts_path(&mut a.settings, i, v);
         a.settings_dirty = true;
         a.tts_init();
+        a.refresh_settings();
+    });
+    on!(s, on_set_close_to_tray, app, |a, on| {
+        a.settings.close_to_tray = on;
+        a.settings_dirty = true;
         a.refresh_settings();
     });
     on!(s, on_set_autostart, app, |a, on| {
