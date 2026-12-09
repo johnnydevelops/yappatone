@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/tts", "crates/commands", "crates/script", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/johnnydevelops/yappatone"
+rust-version = "1.88"
+
+[workspace.dependencies]
+yappatone-core = { path = "crates/core" }
+yappatone-tts = { path = "crates/tts" }
+yappatone-commands = { path = "crates/commands" }
+yappatone-script = { path = "crates/script" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+env_logger = "0.11"
+parking_lot = "0.13"
+crossbeam-channel = "0.5"
+rtrb = "0.4"
+base64 = "0.23"
+uuid = { version = "1", features = ["v4", "serde"] }
+directories = "6"
+ureq = "3"
+tempfile = "3"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 4

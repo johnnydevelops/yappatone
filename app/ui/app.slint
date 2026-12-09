@@ -1,0 +1,559 @@
+// The main window: top bar, page sidebar, the current page and the status bar.
+import { Theme, WindowInfo, TooltipState } from "theme.slint";
+import { Key, IconKey, Check, Header, DimLabel, Sep, Meter, Panel } from "widgets/basic.slint";
+import { ParamItem, ValueField, Dropdown } from "widgets/controls.slint";
+import { VoicePage, VoiceState, PresetItem, ModuleItem, EqBandItem } from "pages/voice.slint";
+import { MixerPage, MixerState, MixerChannel, AppAudioItem } from "pages/mixer.slint";
+import { SettingsPage, SettingsState, PathSetting } from "pages/settings.slint";
+import { PlaceholderPage } from "pages/placeholder.slint";
+import { CommandsPage, CommandsState, ProfileItem, CommandItem, ActionItem, LogItem } from "pages/commands.slint";
+import { ScriptsPage, ScriptsState, ConsoleItem } from "pages/scripts.slint";
+import { SpeakPage, SpeakState, SpokenItem } from "pages/speak.slint";
+import { SoundboardPage, SoundState, SoundItem, OnlineItem } from "pages/soundboard.slint";
+
+export { Theme, CommandsState, ProfileItem, CommandItem, ActionItem, LogItem, ScriptsState, ConsoleItem, SpeakState, SpokenItem, SoundState, SoundItem, OnlineItem, VoiceState, PresetItem, ModuleItem, EqBandItem, ParamItem, MixerState, MixerChannel, AppAudioItem, SettingsState, PathSetting }
+
+export global AppState {
+    in-out property <int> page: 0;
+    in property <bool> voice-fx: true;
+    in property <bool> hear-myself: false;
+    in property <bool> mic-live: true;
+    in property <bool> private-mode: false;
+    in property <int> monitor-source: 0;
+    in property <ParamItem> sidetone;
+    in property <ParamItem> monitor-delay;
+    in property <bool> feedback-guard: true;
+    in property <bool> monitor-is-speaker: false;
+    in property <[string]> voices;
+    in property <int> current-voice;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <[string]> history;
+    in property <int> history-pos;
+    // Status bar.
+    in property <bool> live;
+    in property <string> status-buf;
+    in property <string> status-lat;
+    in property <string> status-dsp;
+    in property <string> status-ram;
+    in property <string> status-sfx;
+    in property <float> mic-level;
+    in property <bool> sounds-playing;
+    // A short message shown at the bottom right, e.g. "Saved clip".
+    in property <string> toast;
+    in property <bool> toast-error;
+
+    callback toggle-voice-fx();
+    callback toggle-hear-myself();
+    callback toggle-mic-live();
+    callback set-private(bool);
+    callback set-monitor-source(int);
+    callback set-sidetone(float);
+    callback set-monitor-delay(float);
+    callback set-feedback-guard(bool);
+    callback select-voice(int);
+    callback undo();
+    callback redo();
+    callback jump-history(int);
+    callback save-clip();
+    callback stop-sounds();
+    callback begin-edit();
+    callback prev-voice();
+    callback next-voice();
+    // Output waveform for the display (path commands, 0..1000 viewbox).
+    in property <string> scope;
+    in-out property <length> scope-width: 400px;
+    in-out property <length> scope-height: 60px;
+}
+
+// A key on the navigation rail: an icon over its name.
+component RailKey inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <int> page;
+    property <bool> active: AppState.page == root.page;
+    height: 54px;
+    border-radius: 9px;
+    background: root.active ? Theme.panel : ta.has-hover ? Theme.casing : transparent;
+    // Lamp: which page is showing.
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: root.active ? 22px : 0px;
+        y: (root.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: Theme.phosphor;
+        animate height { duration: 120ms; easing: ease-out; }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        Image {
+            source: root.icon;
+            height: 20px;
+            colorize: root.active ? Theme.phosphor : Theme.text-dim;
+        }
+        Text {
+            text: root.label;
+            horizontal-alignment: center;
+            color: root.active ? Theme.text : Theme.text-dim;
+            font-size: 11px;
+            font-weight: root.active ? 600 : 400;
+        }
+    }
+    ta := TouchArea { clicked => { AppState.page = root.page; } }
+}
+
+// Readout text on the display.
+component Readout inherits Text {
+    color: Theme.phosphor;
+    font-family: Theme.dots;
+    font-size: 13px;
+    vertical-alignment: center;
+}
+
+// The display: the voice you sound like, what's coming out, and how the engine is doing.
+component Display inherits Rectangle {
+    callback open-voices();
+    background: @linear-gradient(180deg, #0d2126 0%, Theme.screen 60%);
+    border-radius: 10px;
+    border-width: 2px;
+    border-color: Theme.screen-edge;
+    clip: true;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 14px;
+        VerticalLayout {
+            width: 290px;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 6px;
+                Rectangle {
+                    width: 18px;
+                    Image { source: @image-url("../assets/icons/chevron-left.svg"); width: 18px; colorize: prev.has-hover ? Theme.phosphor : Theme.phosphor-dim; }
+                    prev := TouchArea { clicked => { AppState.prev-voice(); } }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    name := Text {
+                        x: 0;
+                        width: parent.width;
+                        text: AppState.voices.length > 0 ? AppState.voices[AppState.current-voice] : "";
+                        color: AppState.voice-fx ? Theme.phosphor : Theme.phosphor-dim;
+                        font-family: Theme.dots;
+                        font-size: 26px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.open-voices(); } }
+                }
+                Rectangle {
+                    width: 18px;
+                    Image { source: @image-url("../assets/icons/chevron-right.svg"); width: 18px; colorize: next.has-hover ? Theme.phosphor : Theme.phosphor-dim; }
+                    next := TouchArea { clicked => { AppState.next-voice(); } }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Readout {
+                    text: !AppState.live ? "no audio" : AppState.private-mode ? "private" : AppState.mic-live ? "on air" : "mic off";
+                    color: !AppState.live ? Theme.rec : AppState.private-mode ? Theme.warn : AppState.mic-live ? Theme.on : Theme.phosphor-dim;
+                }
+                if !AppState.voice-fx: Readout { text: "fx bypassed"; color: Theme.warn; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        // Live output.
+        Rectangle {
+            horizontal-stretch: 1;
+            changed width => { AppState.scope-width = self.width; }
+            changed height => { AppState.scope-height = self.height; }
+            init => {
+                AppState.scope-width = self.width;
+                AppState.scope-height = self.height;
+            }
+            Rectangle {
+                y: parent.height / 2;
+                height: 1px;
+                background: Theme.phosphor-ghost;
+            }
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: parent.width / 1px;
+                viewbox-height: parent.height / 1px;
+                commands: AppState.scope;
+                fill: Theme.phosphor.with-alpha(0.25);
+                stroke: Theme.phosphor;
+                stroke-width: 1px;
+            }
+        }
+        VerticalLayout {
+            width: 230px;
+            spacing: 5px;
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                Readout { text: "mic"; color: Theme.phosphor-dim; width: 30px; }
+                Meter { level: AppState.mic-level; height: 9px; y: (parent.height - self.height) / 2; segments: 20; }
+            }
+            if AppState.toast != "": Readout {
+                text: AppState.toast;
+                color: AppState.toast-error ? Theme.rec : Theme.phosphor;
+                font-size: 12px;
+                overflow: elide;
+            }
+            if AppState.toast == "": HorizontalLayout {
+                spacing: 10px;
+                Readout { text: AppState.status-lat; font-size: 12px; }
+                Readout { text: AppState.status-dsp; font-size: 12px; }
+                Readout { text: AppState.status-sfx; font-size: 12px; }
+            }
+            if AppState.toast == "": HorizontalLayout {
+                spacing: 10px;
+                Readout { text: AppState.status-buf; font-size: 12px; color: Theme.phosphor-dim; }
+                Readout { text: AppState.status-ram; font-size: 12px; color: Theme.phosphor-dim; }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Yappatone";
+    icon: @image-url("../assets/icons/audio-waveform.svg");
+    preferred-width: 1180px;
+    preferred-height: 720px;
+    min-width: 960px;
+    min-height: 560px;
+    background: Theme.casing;
+    default-font-family: Theme.font;
+    default-font-size: Theme.size;
+    init => {
+        WindowInfo.width = self.width;
+        WindowInfo.height = self.height;
+    }
+    changed width => { WindowInfo.width = self.width; }
+    changed height => { WindowInfo.height = self.height; }
+
+    VerticalLayout {
+        // ---------- Top: logo, display, switches ----------
+        Rectangle {
+            height: 96px;
+            background: Theme.casing-deep;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 14px;
+                // Logo with a speaker grille.
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        width: 30px;
+                        for i in 12: Rectangle {
+                            x: mod(i, 3) * 11px;
+                            y: (parent.height - 41px) / 2 + floor(i / 3) * 11px;
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: Theme.panel-raised;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: "yappatone";
+                            font-family: Theme.display-font;
+                            font-size: 30px;
+                            color: Theme.bone;
+                        }
+                    }
+                }
+                Display {
+                    horizontal-stretch: 1;
+                    open-voices => { voices-popup.show(); }
+                }
+                // Switches.
+                VerticalLayout {
+                    spacing: 8px;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Key {
+                            text: "Voice FX";
+                            led: true;
+                            checked: AppState.voice-fx;
+                            tooltip: "Effects on or off";
+                            clicked => { AppState.toggle-voice-fx(); }
+                        }
+                        Key {
+                            text: "Mic";
+                            led: true;
+                            checked: AppState.mic-live && !AppState.private-mode;
+                            tooltip: "Send your voice to the virtual mic";
+                            clicked => { AppState.toggle-mic-live(); }
+                        }
+                        hear-key := Key {
+                            text: AppState.private-mode ? "Hear me (private)" : "Hear me";
+                            led: true;
+                            checked: AppState.hear-myself;
+                            tooltip: "Listen to yourself. Right-click for options";
+                            clicked => { AppState.toggle-hear-myself(); }
+                            right-clicked => { listen-popup.show(); }
+                        }
+                        IconKey {
+                            icon: @image-url("../assets/icons/chevron-down.svg");
+                            tooltip: "Listen to Self options";
+                            clicked => { listen-popup.show(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: end;
+                        IconKey { icon: @image-url("../assets/icons/undo-2.svg"); tooltip: "Undo"; enabled: AppState.can-undo; clicked => { AppState.undo(); } }
+                        IconKey { icon: @image-url("../assets/icons/redo-2.svg"); tooltip: "Redo"; enabled: AppState.can-redo; clicked => { AppState.redo(); } }
+                        history-key := IconKey {
+                            icon: @image-url("../assets/icons/history.svg");
+                            tooltip: "History";
+                            enabled: AppState.history.length > 1;
+                            clicked => { history-popup.show(); }
+                        }
+                        Key {
+                            icon: @image-url("../assets/icons/save.svg");
+                            text: "Save last 30 s";
+                            tooltip: "Keep the last 30 seconds of your mic as a sound";
+                            clicked => { AppState.save-clip(); }
+                        }
+                        Key {
+                            icon: @image-url("../assets/icons/square.svg");
+                            text: "Stop sounds";
+                            checked: AppState.sounds-playing;
+                            clicked => { AppState.stop-sounds(); }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // ---------- Navigation rail ----------
+            Rectangle {
+                width: 80px;
+                background: Theme.casing-deep;
+                VerticalLayout {
+                    padding: 6px;
+                    padding-top: 2px;
+                    spacing: 4px;
+                    alignment: start;
+                    RailKey { page: 0; label: "Voice"; icon: @image-url("../assets/icons/audio-waveform.svg"); }
+                    RailKey { page: 1; label: "Sounds"; icon: @image-url("../assets/icons/layout-grid.svg"); }
+                    RailKey { page: 2; label: "Speak"; icon: @image-url("../assets/icons/message-square-text.svg"); }
+                    RailKey { page: 5; label: "Commands"; icon: @image-url("../assets/icons/command.svg"); }
+                    RailKey { page: 4; label: "Scripts"; icon: @image-url("../assets/icons/code.svg"); }
+                    RailKey { page: 3; label: "Mixer"; icon: @image-url("../assets/icons/sliders-horizontal.svg"); }
+                    RailKey { page: 6; label: "Setup"; icon: @image-url("../assets/icons/settings.svg"); }
+                }
+            }
+            // ---------- Page ----------
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.casing;
+                if AppState.page == 0: VoicePage {}
+                if AppState.page == 1: SoundboardPage {}
+                if AppState.page == 2: SpeakPage {}
+                if AppState.page == 3: MixerPage {}
+                if AppState.page == 4: ScriptsPage {}
+                if AppState.page == 5: CommandsPage {}
+                if AppState.page == 6: SettingsPage {}
+            }
+        }
+    }
+
+    // ---------- "Press a key" overlay (hotkeys for commands, sounds and voices) ----------
+    if CommandsState.capturing: Rectangle {
+        background: #000a;
+        TouchArea { clicked => { CommandsState.cancel-capture(); } }
+        Panel {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 380px;
+            height: 150px;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                alignment: center;
+                Text { text: "Press a key or combination"; color: Theme.text; font-size: Theme.size-title; font-weight: 600; horizontal-alignment: center; }
+                Text { text: "for " + CommandsState.capture-for; color: Theme.text-dim; horizontal-alignment: center; overflow: elide; }
+                Text { text: "Esc cancels."; color: Theme.text-faint; horizontal-alignment: center; font-size: Theme.size-small; }
+            }
+        }
+        fs := FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    CommandsState.cancel-capture();
+                    return accept;
+                }
+                CommandsState.captured(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta);
+                return accept;
+            }
+        }
+    }
+
+    // ---------- Popups ----------
+    voices-popup := PopupWindow {
+        x: 170px;
+        y: 84px;
+        width: 300px;
+        Rectangle {
+            background: Theme.panel-raised;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 5px;
+            drop-shadow-color: #0009;
+            VerticalLayout {
+                padding: 5px;
+                for v[i] in AppState.voices: Rectangle {
+                    height: 28px;
+                    border-radius: 6px;
+                    background: i == AppState.current-voice ? Theme.bone : vta.has-hover ? Theme.key-hover : transparent;
+                    Text {
+                        x: 10px;
+                        text: v;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        color: i == AppState.current-voice ? Theme.ink : Theme.text;
+                    }
+                    vta := TouchArea { clicked => { AppState.select-voice(i); } }
+                }
+            }
+        }
+    }
+
+    history-popup := PopupWindow {
+        x: history-key.absolute-position.x - 200px;
+        y: 84px;
+        width: 280px;
+        Rectangle {
+            background: Theme.panel-raised;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #0009;
+            VerticalLayout {
+                padding: 5px;
+                for h[i] in AppState.history: Rectangle {
+                    height: 26px;
+                    border-radius: 6px;
+                    background: hta.has-hover ? Theme.key-hover : transparent;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 3px;
+                            background: i == AppState.history-pos ? Theme.on : transparent;
+                        }
+                        Text {
+                            text: h;
+                            color: i > AppState.history-pos ? Theme.text-faint : Theme.text;
+                            vertical-alignment: center;
+                            font-size: Theme.size;
+                        }
+                    }
+                    hta := TouchArea { clicked => { AppState.jump-history(i); } }
+                }
+            }
+        }
+    }
+
+    listen-popup := PopupWindow {
+        x: hear-key.absolute-position.x - 100px;
+        y: 84px;
+        width: 340px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.panel-raised;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #000a;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                Header { text: "Listen to yourself"; }
+                Dropdown {
+                    label: "Hear";
+                    choices: ["Your voice with effects", "Your raw mic", "Both: raw left, effects right"];
+                    current: AppState.monitor-source;
+                    selected(i) => { AppState.set-monitor-source(i); }
+                }
+                ValueField {
+                    param: AppState.sidetone;
+                    changed(v) => { AppState.set-sidetone(v); }
+                    begin-edit => { AppState.begin-edit(); }
+                }
+                ValueField {
+                    param: AppState.monitor-delay;
+                    changed(v) => { AppState.set-monitor-delay(v); }
+                    begin-edit => { AppState.begin-edit(); }
+                }
+                Check {
+                    text: "Private mode";
+                    checked: AppState.private-mode;
+                    toggled(on) => { AppState.set-private(on); }
+                }
+                Text {
+                    text: "Rehearse in private: you hear everything, the virtual mic stays silent.";
+                    color: Theme.text-dim;
+                    font-size: Theme.size-small;
+                    wrap: word-wrap;
+                }
+                Check {
+                    text: "Stop feedback automatically";
+                    checked: AppState.feedback-guard;
+                    toggled(on) => { AppState.set-feedback-guard(on); }
+                }
+                if AppState.monitor-is-speaker: Text {
+                    text: "Your headphone output looks like speakers. Speakers feed your voice back into the mic, so use headphones.";
+                    color: Theme.warn;
+                    font-size: Theme.size-small;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // ---------- The tooltip, above everything ----------
+    if TooltipState.text != "": Rectangle {
+        property <length> below: TooltipState.y + TooltipState.anchor-height + 5px;
+        x: max(4px, min(TooltipState.x, root.width - self.width - 6px));
+        // Below the control, or above it when there's no room.
+        y: self.below + self.height > root.height - 4px ? TooltipState.y - self.height - 5px : self.below;
+        width: min(tip.preferred-width + 16px, 360px);
+        height: tip.preferred-height + 10px;
+        background: Theme.ink;
+        border-radius: 5px;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #0008;
+        tip := Text {
+            x: 8px;
+            width: parent.width - 16px;
+            text: TooltipState.text;
+            color: Theme.text;
+            font-size: Theme.size-small;
+            wrap: word-wrap;
+        }
+    }
+}

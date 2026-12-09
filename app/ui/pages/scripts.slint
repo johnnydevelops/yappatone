@@ -1,0 +1,216 @@
+// Scripts: effect scripts (Luau DSP you can add to any voice) and automation scripts.
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Key, IconKey, Field, Check, Header, DimLabel, Sep, Panel } from "../widgets/basic.slint";
+import { Dropdown } from "../widgets/controls.slint";
+
+export struct ConsoleItem {
+    text: string,
+    error: bool,
+}
+
+export global ScriptsState {
+    in property <[string]> effects;
+    in property <[string]> automations;
+    // 0 effect, 1 automation; -1 nothing open.
+    in property <int> kind: -1;
+    in property <int> current: -1;
+    in property <string> name;
+    in-out property <string> code;
+    in property <bool> live;
+    in property <bool> dirty;
+    in property <[string]> snippets;
+    in property <[ConsoleItem]> console;
+    in property <bool> automation-running;
+
+    callback select(int, int);
+    callback new-script(int);
+    callback delete-script();
+    callback rename(string);
+    callback apply();
+    callback use-in-voice();
+    callback insert(int);
+    callback edited();
+    callback toggle-live();
+    callback import-script();
+    callback export-script();
+    callback clear-console();
+}
+
+component ListRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 28px;
+    border-radius: 6px;
+    background: root.selected ? Theme.bone : ta.has-hover ? Theme.panel-raised : transparent;
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.text;
+        color: root.selected ? Theme.ink : Theme.text;
+        font-weight: root.selected ? 600 : 400;
+        vertical-alignment: center;
+        height: parent.height;
+        overflow: elide;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component ScriptsPage inherits Rectangle {
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        Panel {
+            width: 220px;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                HorizontalLayout {
+                    height: Theme.row;
+                    padding-left: 4px;
+                    Header { text: "Effects"; horizontal-stretch: 1; }
+                    IconKey { icon: @image-url("../../assets/icons/plus.svg"); tooltip: "New effect script"; clicked => { ScriptsState.new-script(0); } }
+                }
+                for s[i] in ScriptsState.effects: ListRow {
+                    text: s;
+                    selected: ScriptsState.kind == 0 && ScriptsState.current == i;
+                    clicked => { ScriptsState.select(0, i); }
+                }
+                if ScriptsState.effects.length == 0: Text {
+                    text: "Effects you write show up in every voice's Add effect menu.";
+                    color: Theme.text-faint;
+                    font-size: Theme.size-small;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 8px; }
+                HorizontalLayout {
+                    height: Theme.row;
+                    padding-left: 4px;
+                    Header { text: "Automation"; horizontal-stretch: 1; }
+                    IconKey { icon: @image-url("../../assets/icons/plus.svg"); tooltip: "New automation script"; clicked => { ScriptsState.new-script(1); } }
+                }
+                for s[i] in ScriptsState.automations: ListRow {
+                    text: s;
+                    selected: ScriptsState.kind == 1 && ScriptsState.current == i;
+                    clicked => { ScriptsState.select(1, i); }
+                }
+                if ScriptsState.automations.length == 0: Text {
+                    text: "Automation reacts to voice commands, hotkeys and timers.";
+                    color: Theme.text-faint;
+                    font-size: Theme.size-small;
+                    wrap: word-wrap;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: center;
+                    Key { icon: @image-url("../../assets/icons/download.svg"); text: "Import"; clicked => { ScriptsState.import-script(); } }
+                    Key { icon: @image-url("../../assets/icons/upload.svg"); text: "Export"; enabled: ScriptsState.kind >= 0; clicked => { ScriptsState.export-script(); } }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            if ScriptsState.kind < 0: Panel {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text { text: "Write your own effects and automations in Luau"; color: Theme.text; horizontal-alignment: center; font-size: Theme.size-title; font-weight: 600; }
+                    Text { text: "Pick a script on the left, or make a new one with +."; color: Theme.text-dim; horizontal-alignment: center; }
+                }
+            }
+            if ScriptsState.kind >= 0: HorizontalLayout {
+                spacing: 6px;
+                height: Theme.row + 3px;
+                Field {
+                    text: ScriptsState.name;
+                    horizontal-stretch: 1;
+                    accepted(t) => { ScriptsState.rename(t); }
+                }
+                Key {
+                    bone: true;
+                    icon: @image-url("../../assets/icons/refresh-cw.svg");
+                    text: ScriptsState.dirty ? "Apply" : "Applied";
+                    tooltip: "Save and load the script";
+                    clicked => { ScriptsState.apply(); }
+                }
+                Key {
+                    text: "Live";
+                    led: true;
+                    checked: ScriptsState.live;
+                    tooltip: "Apply automatically as you type, whenever the script is valid";
+                    clicked => { ScriptsState.toggle-live(); }
+                }
+                if ScriptsState.kind == 0: Key {
+                    icon: @image-url("../../assets/icons/audio-waveform.svg");
+                    text: "Use in voice";
+                    tooltip: "Add this effect to the voice you're editing";
+                    clicked => { ScriptsState.use-in-voice(); }
+                }
+                Dropdown {
+                    width: 170px;
+                    display: "Insert example";
+                    current: -1;
+                    choices: ScriptsState.snippets;
+                    selected(i) => { ScriptsState.insert(i); }
+                }
+                IconKey { icon: @image-url("../../assets/icons/trash-2.svg"); danger: true; tooltip: "Delete this script"; clicked => { ScriptsState.delete-script(); } }
+            }
+            if ScriptsState.kind >= 0: Rectangle {
+                vertical-stretch: 1;
+                border-radius: 10px;
+                background: Theme.casing-deep;
+                border-width: 1px;
+                border-color: Theme.line;
+                TextEdit {
+                    x: 4px;
+                    y: 4px;
+                    width: parent.width - 8px;
+                    height: parent.height - 8px;
+                    text <=> ScriptsState.code;
+                    font-family: Theme.code-font;
+                    font-size: 13px;
+                    wrap: no-wrap;
+                    edited => { ScriptsState.edited(); }
+                }
+            }
+            Rectangle {
+                height: 130px;
+                border-radius: 10px;
+                background: Theme.screen;
+                border-width: 1px;
+                border-color: Theme.screen-edge;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        Text { text: "Console"; color: Theme.phosphor-dim; font-family: Theme.dots; horizontal-stretch: 1; }
+                        if ScriptsState.automation-running: Text { text: "automation running"; color: Theme.phosphor; font-family: Theme.dots; }
+                        Rectangle { width: 10px; }
+                        Text {
+                            text: "clear";
+                            color: cta.has-hover ? Theme.phosphor : Theme.phosphor-dim;
+                            font-family: Theme.dots;
+                            cta := TouchArea { clicked => { ScriptsState.clear-console(); } }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: end;
+                            for l in ScriptsState.console: Text {
+                                text: l.text;
+                                color: l.error ? Theme.rec : Theme.phosphor;
+                                font-family: Theme.code-font;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

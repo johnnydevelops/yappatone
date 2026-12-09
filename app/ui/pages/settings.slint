@@ -1,0 +1,193 @@
+// Settings: audio devices, the virtual mic and engine paths.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Btn, Field, Check, Header, DimLabel, Label, Sep, Panel } from "../widgets/basic.slint";
+import { Dropdown } from "../widgets/controls.slint";
+
+export struct PathSetting {
+    label: string,
+    hint: string,
+    value: string,
+    // "file" or "dir": what the browse button picks.
+    kind: string,
+    status: string,
+    ok: bool,
+    // Yappatone can download this program itself.
+    download: bool,
+}
+
+export global SettingsState {
+    in property <[string]> hosts;
+    in property <int> host;
+    in property <[string]> inputs;
+    in property <int> input;
+    in property <[string]> mic-outputs;
+    in property <[string]> outputs;
+    in property <int> mic-output;
+    in property <int> monitor;
+    in property <[string]> buffer-sizes: ["Auto", "64", "128", "256", "512", "1024", "2048"];
+    in property <int> buffer;
+    in property <string> engine-status;
+    in property <bool> engine-ok;
+    in property <string> vmic-status;
+    in property <bool> vmic-ready;
+    in property <bool> vmic-supported;
+    in property <string> vmic-help-url;
+    in-out property <bool> keep-vmic;
+    in property <[PathSetting]> paths;
+    in property <string> data-dir;
+    in property <string> version;
+    in property <bool> autostart;
+
+    callback select-host(int);
+    callback select-input(int);
+    callback select-mic-output(int);
+    callback select-monitor(int);
+    callback select-buffer(int);
+    callback restart-engine();
+    callback create-vmic();
+    callback remove-vmic();
+    callback set-keep-vmic(bool);
+    callback open-url(string);
+    callback open-data-dir();
+    callback set-path(int, string);
+    callback browse-path(int);
+    callback download-path(int);
+    callback set-autostart(bool);
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 8px;
+    height: Theme.row;
+    Text { text: root.label; color: Theme.text-dim; width: 170px; vertical-alignment: center; font-size: Theme.size; }
+    @children
+}
+
+export component SettingsPage inherits Rectangle {
+    background: transparent;
+    ScrollView {
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+            alignment: start;
+
+            Header { text: "Audio"; }
+            Row {
+                label: "Audio system";
+                Dropdown { choices: SettingsState.hosts; current: SettingsState.host; selected(i) => { SettingsState.select-host(i); } width: 320px; }
+            }
+            Row {
+                label: "Microphone";
+                Dropdown { choices: SettingsState.inputs; current: SettingsState.input; selected(i) => { SettingsState.select-input(i); } width: 420px; }
+            }
+            Row {
+                label: "Virtual mic output";
+                Dropdown { choices: SettingsState.mic-outputs; current: SettingsState.mic-output; selected(i) => { SettingsState.select-mic-output(i); } width: 420px; }
+            }
+            Row {
+                label: "Headphones";
+                Dropdown { choices: SettingsState.outputs; current: SettingsState.monitor; selected(i) => { SettingsState.select-monitor(i); } width: 420px; }
+            }
+            Row {
+                label: "Buffer (frames)";
+                Dropdown { choices: SettingsState.buffer-sizes; current: SettingsState.buffer; selected(i) => { SettingsState.select-buffer(i); } width: 120px; }
+                DimLabel { text: "Smaller = less delay, but may crackle on slow machines."; }
+            }
+            Row {
+                label: "Status";
+                Text {
+                    text: SettingsState.engine-status;
+                    color: SettingsState.engine-ok ? Theme.phosphor : Theme.warn;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    font-size: Theme.size;
+                }
+                Btn { icon: @image-url("../../assets/icons/refresh-cw.svg"); text: "Restart audio"; clicked => { SettingsState.restart-engine(); } }
+            }
+
+            Sep {}
+            Header { text: "Virtual microphone"; }
+            Text {
+                text: SettingsState.vmic-supported
+                    ? "Yappatone creates a microphone called \"Yappatone Virtual Mic\". Pick it as your input in Discord, OBS, games, etc."
+                    : "This system needs a free virtual audio cable (VB-CABLE on Windows, BlackHole on macOS). Install it, choose its input (\"CABLE Input\") as the virtual mic output above, then pick its output (\"CABLE Output\") as your microphone in other apps.";
+                color: Theme.text-dim;
+                wrap: word-wrap;
+                font-size: Theme.size;
+            }
+            Row {
+                label: "State";
+                Text {
+                    text: SettingsState.vmic-status;
+                    color: SettingsState.vmic-ready ? Theme.phosphor : Theme.warn;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    font-size: Theme.size;
+                }
+                if SettingsState.vmic-supported: Btn { icon: @image-url("../../assets/icons/mic.svg"); text: "Create"; enabled: !SettingsState.vmic-ready; clicked => { SettingsState.create-vmic(); } }
+                if SettingsState.vmic-supported: Btn { icon: @image-url("../../assets/icons/trash-2.svg"); text: "Remove"; enabled: SettingsState.vmic-ready; clicked => { SettingsState.remove-vmic(); } }
+                if !SettingsState.vmic-supported: Btn { icon: @image-url("../../assets/icons/external-link.svg"); text: "Get a virtual cable"; clicked => { SettingsState.open-url(SettingsState.vmic-help-url); } }
+            }
+            if SettingsState.vmic-supported: Row {
+                label: "";
+                Check {
+                    text: "Keep the virtual mic when Yappatone closes";
+                    checked: SettingsState.keep-vmic;
+                    toggled(on) => { SettingsState.set-keep-vmic(on); }
+                }
+            }
+
+            Sep {}
+            Header { text: "Programs and voices"; }
+            for p[i] in SettingsState.paths: VerticalLayout {
+                spacing: 2px;
+                Row {
+                    label: p.label;
+                    Field {
+                        text: p.value;
+                        placeholder: p.hint;
+                        horizontal-stretch: 1;
+                        accepted(t) => { SettingsState.set-path(i, t); }
+                    }
+                    if p.download && !p.ok: Btn { bone: true; icon: @image-url("../../assets/icons/download.svg"); text: "Download"; clicked => { SettingsState.download-path(i); } }
+                    Btn { icon: @image-url("../../assets/icons/folder-open.svg"); text: "Browse"; clicked => { SettingsState.browse-path(i); } }
+                }
+                if p.status != "": HorizontalLayout {
+                    Rectangle { width: 178px; }
+                    Text {
+                        text: p.status;
+                        color: p.ok ? Theme.phosphor : Theme.text-faint;
+                        font-size: Theme.size-small;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            Sep {}
+            Header { text: "Startup"; }
+            Row {
+                label: "";
+                Check {
+                    text: "Start Yappatone when I log in (minimized)";
+                    checked: SettingsState.autostart;
+                    toggled(on) => { SettingsState.set-autostart(on); }
+                }
+            }
+
+            Sep {}
+            Header { text: "About"; }
+            Row {
+                label: "Data folder";
+                DimLabel { text: SettingsState.data-dir; horizontal-stretch: 1; }
+                Btn { icon: @image-url("../../assets/icons/folder-open.svg"); text: "Open"; clicked => { SettingsState.open-data-dir(); } }
+            }
+            Row {
+                label: "Version";
+                DimLabel { text: "Yappatone " + SettingsState.version + " · GPL-3.0-or-later"; }
+            }
+        }
+    }
+}

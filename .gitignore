@@ -1,1 +1,4 @@
 /references/
+/target/
+*.wav.tmp
+/dist/

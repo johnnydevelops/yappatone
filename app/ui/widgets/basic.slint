@@ -1,0 +1,256 @@
+// Keycaps, switches and small pieces shared by every page.
+import { Theme, WindowInfo, TooltipState } from "../theme.slint";
+
+// A keycap. It sits on a darker edge and travels down when pressed.
+// `led` keys are switches: a lamp shows whether they're on. `bone` keys are the main action of an area.
+export component Key inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> checked: false;
+    in property <bool> led: false;
+    in property <bool> bone: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    in property <string> tooltip;
+    in property <length> icon-size: 15px;
+    in property <bool> compact: false;
+    callback clicked();
+    callback right-clicked();
+
+    property <bool> lit: root.checked && !root.led;
+    property <color> cap: !root.enabled ? Theme.key.darker(0.2)
+        : root.lit ? (ta.has-hover ? Theme.on.brighter(0.1) : Theme.on)
+        : root.bone ? (ta.has-hover ? Theme.bone-hover : Theme.bone)
+        : (ta.has-hover ? Theme.key-hover : Theme.key);
+    property <color> fg: !root.enabled ? Theme.text-faint
+        : root.lit || root.bone ? Theme.ink
+        : root.danger ? Theme.rec : Theme.text;
+
+    min-height: Theme.row;
+    min-width: max(Theme.row, lay.preferred-width);
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    max-height: 44px;
+
+    // Edge.
+    Rectangle {
+        y: 3px;
+        height: root.height - 3px;
+        border-radius: Theme.r-key;
+        background: root.lit ? #9e4013 : root.bone ? Theme.bone-edge : Theme.key-edge;
+    }
+    // Cap.
+    Rectangle {
+        y: ta.pressed ? 2px : 0px;
+        height: root.height - 3px;
+        border-radius: Theme.r-key;
+        background: root.cap;
+        animate y { duration: 40ms; }
+
+        lay := HorizontalLayout {
+            padding-left: root.compact ? 5px : 9px;
+            padding-right: root.compact ? 5px : 10px;
+            spacing: 6px;
+            alignment: center;
+            if root.led: Rectangle {
+                width: 7px;
+                height: 7px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3.5px;
+                background: root.checked ? Theme.on : #0e1330;
+                drop-shadow-blur: root.checked ? 6px : 0px;
+                drop-shadow-color: Theme.on;
+            }
+            if root.icon.width > 0: Image {
+                source: root.icon;
+                width: root.icon-size;
+                height: root.icon-size;
+                y: (parent.height - self.height) / 2;
+                colorize: root.fg;
+            }
+            if root.text != "": Text {
+                text: root.text;
+                vertical-alignment: center;
+                color: root.fg;
+                font-size: Theme.size;
+                font-weight: root.bone || root.lit ? 600 : 400;
+            }
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.right-clicked();
+            }
+        }
+    }
+
+    // Tooltips are drawn by the window, on top of everything (see TooltipState).
+    property <bool> show-tip: ta.has-hover && root.tooltip != "";
+    changed show-tip => {
+        if (self.show-tip) {
+            TooltipState.text = root.tooltip;
+            TooltipState.x = root.absolute-position.x;
+            TooltipState.y = root.absolute-position.y;
+            TooltipState.anchor-height = root.height;
+        } else if (TooltipState.text == root.tooltip) {
+            TooltipState.text = "";
+        }
+    }
+}
+
+// A square key with just an icon.
+export component IconKey inherits Key {
+    compact: true;
+    width: Theme.row;
+    height: Theme.row;
+}
+
+// Kept for older pages: a flat Key.
+export component Btn inherits Key {}
+export component IconBtn inherits IconKey {}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: Theme.size;
+    vertical-alignment: center;
+}
+
+export component DimLabel inherits Text {
+    color: Theme.text-dim;
+    font-size: Theme.size;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// A rocker-style switch: a groove with a lamp that slides to the right when on.
+export component Check inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> text;
+    callback toggled(bool);
+    min-height: Theme.row;
+    min-width: lay.preferred-width;
+    horizontal-stretch: 0;
+    lay := HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Rectangle {
+            width: 30px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 8px;
+            background: root.checked ? Theme.on-dim : Theme.casing-deep;
+            border-width: 1px;
+            border-color: root.checked ? Theme.on : Theme.line;
+            Rectangle {
+                x: root.checked ? parent.width - self.width - 3px : 3px;
+                y: 3px;
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: root.checked ? Theme.on : Theme.text-faint;
+                drop-shadow-blur: root.checked ? 5px : 0px;
+                drop-shadow-color: Theme.on;
+                animate x { duration: 90ms; easing: ease-out; }
+            }
+        }
+        if root.text != "": Text { text: root.text; color: Theme.text; vertical-alignment: center; font-size: Theme.size; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// Single-line text input, set into the casing like a groove.
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> read-only: false;
+    in property <length> font-size: Theme.size;
+    callback edited(string);
+    callback accepted(string);
+    out property <bool> has-focus: input.has-focus;
+    public function focus-input() { input.focus(); }
+    public function select-all() { input.select-all(); }
+
+    min-height: Theme.row;
+    min-width: 60px;
+    vertical-stretch: 0;
+    max-height: 40px;
+    background: Theme.casing-deep;
+    border-radius: Theme.r-groove;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.phosphor-dim : Theme.line;
+    clip: true;
+    if input.text == "": Text {
+        x: 8px;
+        text: root.placeholder;
+        color: Theme.text-faint;
+        vertical-alignment: center;
+        height: parent.height;
+        font-size: root.font-size;
+    }
+    input := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        vertical-alignment: center;
+        color: Theme.text;
+        font-size: root.font-size;
+        read-only: root.read-only;
+        single-line: true;
+        selection-background-color: Theme.phosphor-dim;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+// A meter made of lamps, like a level indicator on a hardware unit (0..1).
+export component Meter inherits Rectangle {
+    in property <float> level;
+    in property <int> segments: 16;
+    in property <color> lamp: Theme.phosphor;
+    property <length> seg-w: (root.width - (root.segments - 1) * 2px) / root.segments;
+    for i in root.segments: Rectangle {
+        x: i * (root.seg-w + 2px);
+        width: root.seg-w;
+        height: root.height;
+        border-radius: 1.5px;
+        property <bool> active: (i + 0.5) / root.segments <= root.level;
+        background: !self.active ? Theme.phosphor-ghost
+            : i >= root.segments - 2 ? Theme.rec
+            : i >= root.segments * 0.75 ? Theme.warn : root.lamp;
+    }
+}
+
+// A thin divider.
+export component Sep inherits Rectangle {
+    in property <bool> vertical: false;
+    background: Theme.line;
+    min-width: 1px;
+    min-height: 1px;
+    max-width: root.vertical ? 1px : 100000px;
+    max-height: root.vertical ? 100000px : 1px;
+}
+
+// The title of a panel area ("Voices", "Scripts"…).
+export component Header inherits Text {
+    color: Theme.text;
+    font-size: Theme.size-title;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+// A raised panel of the casing.
+export component Panel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.r-panel;
+}

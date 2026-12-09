@@ -1,0 +1,33 @@
+[package]
+name = "yappatone"
+description = "Cross-platform voice changer, soundboard, TTS and voice commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+yappatone-core.workspace = true
+yappatone-tts.workspace = true
+yappatone-commands.workspace = true
+yappatone-script.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+env_logger.workspace = true
+parking_lot.workspace = true
+directories.workspace = true
+slint = { version = "1.19", features = ["renderer-software"] }
+rand = "0.9"
+png = "0.18"
+crossbeam-channel.workspace = true
+ctrlc = { version = "3", features = ["termination"] }
+rfd = "0.15"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[dev-dependencies]
+tempfile.workspace = true

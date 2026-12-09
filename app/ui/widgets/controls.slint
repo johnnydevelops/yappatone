@@ -1,0 +1,241 @@
+// Parameter controls: the drag-to-edit value field and a dropdown.
+import { Theme } from "../theme.slint";
+
+// Mirrors yappatone_core::params::ParamKind.
+export enum ParamKind { float, int, toggle, choice }
+
+export struct ParamItem {
+    name: string,
+    // Formatted value, e.g. "+24.0 st".
+    text: string,
+    // Position on the control, 0..1.
+    norm: float,
+    default-norm: float,
+    kind: ParamKind,
+    choices: [string],
+    // Index into choices (choice kind).
+    index: int,
+}
+
+// A dropdown on a key: shows the current choice and opens a list on click.
+export component Dropdown inherits Rectangle {
+    in property <[string]> choices;
+    in property <int> current: 0;
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> flat: false;
+    in property <string> display: root.current >= 0 && root.current < root.choices.length ? root.choices[root.current] : "";
+    callback selected(int);
+
+    min-height: Theme.row;
+    min-width: 90px;
+    vertical-stretch: 0;
+    max-height: 36px;
+    border-radius: Theme.r-groove;
+    background: root.flat ? (ta.has-hover ? Theme.panel-raised : Theme.casing-deep) : (ta.has-hover ? Theme.key-hover : Theme.key);
+    border-width: root.flat ? 1px : 0px;
+    border-color: Theme.line;
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 6px;
+        spacing: 6px;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: 15px;
+            colorize: Theme.text;
+        }
+        if root.label != "": Text {
+            text: root.label;
+            color: Theme.text-dim;
+            vertical-alignment: center;
+            font-size: Theme.size;
+        }
+        Text {
+            text: root.display;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            font-size: Theme.size;
+        }
+        Image {
+            source: @image-url("../../assets/icons/chevron-down.svg");
+            width: 14px;
+            colorize: Theme.text-dim;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: max(root.width, 180px);
+        // Sized from the item count (26px rows + 8px padding), scrolling past 360px.
+        height: min(root.choices.length * 26px + 8px, 360px);
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Theme.panel-raised;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #0008;
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: root.choices.length * 26px + 8px;
+                list := VerticalLayout {
+                width: parent.width;
+                padding: 4px;
+                for c[i] in root.choices: Rectangle {
+                    height: 26px;
+                    border-radius: 5px;
+                    background: ita.has-hover ? Theme.key-hover : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 3px;
+                            background: i == root.current ? Theme.on : transparent;
+                        }
+                        Text {
+                            text: c;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            font-size: Theme.size;
+                        }
+                    }
+                    ita := TouchArea {
+                        clicked => { root.selected(i); }
+                    }
+                }
+                }
+            }
+        }
+    }
+}
+
+// A parameter in a groove: name on the left, value on the right, the groove filled up to
+// the value in the module's colour. Drag to change, scroll for fine steps, double-click to reset.
+// Switches click; choices open a menu.
+export component ValueField inherits Rectangle {
+    in property <ParamItem> param;
+    in property <bool> show-name: true;
+    in property <color> accent: Theme.phosphor;
+    callback changed(float);
+    callback begin-edit();
+    callback end-edit();
+
+    property <float> start-norm;
+    property <bool> dragging: false;
+    property <bool> numeric: root.param.kind == ParamKind.float || root.param.kind == ParamKind.int;
+
+    min-height: Theme.row;
+    min-width: 120px;
+    vertical-stretch: 0;
+    max-height: 36px;
+    border-radius: Theme.r-groove;
+    background: Theme.casing-deep;
+    border-width: 1px;
+    border-color: ta.has-hover || root.dragging ? Theme.line.brighter(0.3) : Theme.line;
+    clip: true;
+
+    if root.numeric: Rectangle {
+        x: 0;
+        width: max(0px, root.width * root.param.norm);
+        height: root.height;
+        background: root.accent.with-alpha(0.22);
+    }
+    if root.numeric: Rectangle {
+        x: clamp(root.width * root.param.norm - 1px, 0, root.width - 2px);
+        width: 2px;
+        height: root.height;
+        background: root.accent;
+    }
+
+    if root.param.kind != ParamKind.choice: HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        if root.show-name: Text {
+            text: root.param.name;
+            color: Theme.text-dim;
+            vertical-alignment: center;
+            font-size: Theme.size;
+            overflow: elide;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.param.kind == ParamKind.toggle: Rectangle {
+            width: 8px;
+            height: 8px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.param.norm >= 0.5 ? Theme.on : Theme.text-faint;
+        }
+        if root.param.kind != ParamKind.toggle: Text {
+            text: root.param.text;
+            color: Theme.text;
+            vertical-alignment: center;
+            font-size: Theme.size;
+            font-weight: 600;
+        }
+    }
+
+    if root.param.kind == ParamKind.choice: Dropdown {
+        width: parent.width;
+        height: parent.height;
+        flat: true;
+        choices: root.param.choices;
+        current: root.param.index;
+        label: root.show-name ? root.param.name : "";
+        selected(i) => {
+            root.begin-edit();
+            root.changed(root.param.choices.length <= 1 ? 0 : i / (root.param.choices.length - 1));
+            root.end-edit();
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.param.kind != ParamKind.choice;
+        mouse-cursor: root.param.kind == ParamKind.toggle ? pointer : ew-resize;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.start-norm = root.param.norm;
+                root.dragging = root.param.kind != ParamKind.toggle;
+                root.begin-edit();
+            }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                if (root.param.kind == ParamKind.toggle) {
+                    root.changed(root.param.norm >= 0.5 ? 0 : 1);
+                }
+                root.dragging = false;
+                root.end-edit();
+            }
+        }
+        moved => {
+            if (root.dragging) {
+                // Dragging across the full width covers the full range; scroll for fine steps.
+                root.changed(clamp(root.start-norm + (self.mouse-x - self.pressed-x) / max(root.width, 1px), 0, 1));
+            }
+        }
+        double-clicked => {
+            root.begin-edit();
+            root.changed(root.param.default-norm);
+            root.end-edit();
+        }
+        scroll-event(e) => {
+            if (root.param.kind == ParamKind.toggle) { return reject; }
+            root.begin-edit();
+            root.changed(clamp(root.param.norm + (e.delta-y > 0 ? 0.01 : -0.01), 0, 1));
+            root.end-edit();
+            return accept;
+        }
+    }
+}

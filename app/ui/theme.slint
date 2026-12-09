@@ -1,0 +1,78 @@
+// Yappatone's look: a talking gadget from the 80s. Ink-blue plastic casing, bone keycaps,
+// a phosphor-teal display for anything that is signal or readout, and signal orange for
+// anything that is switched on.
+import "../assets/fonts/YappatoneSans-Regular.ttf";
+import "../assets/fonts/YappatoneSans-SemiBold.ttf";
+import "../assets/fonts/YappatoneDisplay.ttf";
+import "../assets/fonts/YappatoneDots.ttf";
+import "../assets/fonts/JetBrainsMono-Regular.ttf";
+
+export global Theme {
+    // Casing, from deepest to most raised.
+    out property <color> casing-deep: #121831;
+    out property <color> casing: #18203a;
+    out property <color> panel: #222c4d;
+    out property <color> panel-raised: #2b3760;
+    out property <color> line: #34416e;
+
+    out property <color> text: #ede8da;
+    out property <color> text-dim: #a6adc8;
+    out property <color> text-faint: #6e779a;
+
+    // Keycaps.
+    out property <color> key: #2f3b66;
+    out property <color> key-hover: #38467a;
+    out property <color> key-edge: #1a2140;
+    out property <color> bone: #e9e3d3;
+    out property <color> bone-hover: #f5f0e3;
+    out property <color> bone-edge: #b3ab95;
+    out property <color> ink: #1b2340;
+
+    // The display.
+    out property <color> screen: #0a191d;
+    out property <color> screen-edge: #17363b;
+    out property <color> phosphor: #5cf0cf;
+    out property <color> phosphor-dim: #23695c;
+    out property <color> phosphor-ghost: #12312d;
+
+    // States.
+    out property <color> on: #ff7b3a;
+    out property <color> on-dim: #5a2f1f;
+    out property <color> rec: #ff5c8a;
+    out property <color> warn: #ffc94d;
+
+    // Module spines by category: pitch, filter, dynamics, distortion, modulation, space, utility, script.
+    out property <[color]> category: [#b48cff, #5cb8ff, #ffc94d, #ff7b3a, #ff5c8a, #5cf0cf, #a6adc8, #9be15d];
+    // Sound tile colours.
+    out property <[color]> swatches: [#5cb8ff, #9be15d, #ffc94d, #ff7b3a, #ff5c8a, #b48cff, #5cf0cf, #ede8da];
+    // EQ band colours.
+    out property <[color]> bands: [#5cb8ff, #9be15d, #ffc94d, #ff7b3a, #ff5c8a, #b48cff, #5cf0cf, #ede8da];
+
+    out property <string> font: "Yappatone Sans";
+    out property <string> display-font: "Yappatone Display";
+    out property <string> dots: "Yappatone Dots";
+    out property <string> code-font: "JetBrains Mono";
+    out property <length> size: 13px;
+    out property <length> size-small: 11.5px;
+    out property <length> size-title: 15px;
+    out property <length> row: 28px;
+    // Radii, by hierarchy: panels > keys > grooves.
+    out property <length> r-panel: 12px;
+    out property <length> r-key: 7px;
+    out property <length> r-groove: 5px;
+}
+
+// The window's size, for keeping tooltips and popups on screen.
+export global WindowInfo {
+    in-out property <length> width: 1180px;
+    in-out property <length> height: 720px;
+}
+
+// The one tooltip on screen, drawn by the window above everything else.
+export global TooltipState {
+    in-out property <string> text;
+    // Where the hovered control is, in window coordinates.
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> anchor-height;
+}

@@ -1,0 +1,131 @@
+// Mixer: every bus with its level and a live meter.
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Header, Meter, Panel, Key, IconKey, Check } from "../widgets/basic.slint";
+import { ParamItem, ValueField } from "../widgets/controls.slint";
+
+export struct MixerChannel {
+    name: string,
+    hint: string,
+    param: ParamItem,
+    level: float,
+}
+
+export struct AppAudioItem {
+    name: string,
+    detail: string,
+    on: bool,
+}
+
+export global MixerState {
+    in property <[MixerChannel]> channels;
+    in property <[AppAudioItem]> apps;
+    in property <bool> pass-supported;
+    // Linux moves apps onto Yappatone (you hear them through "To me"); Windows records a copy.
+    in property <bool> pass-moves-apps: true;
+    in property <string> pass-status;
+    in property <bool> pass-to-mic: true;
+    in property <bool> pass-to-me: true;
+    callback toggle-app(int);
+    callback refresh-apps();
+    callback toggle-pass-mic();
+    callback toggle-pass-me();
+    callback set-level(int, float);
+    callback begin-edit();
+}
+
+export component MixerPage inherits Rectangle {
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+                Header { text: "Levels"; }
+                for c[i] in MixerState.channels: HorizontalLayout {
+                    spacing: 16px;
+                    height: 36px;
+                    VerticalLayout {
+                        width: 200px;
+                        alignment: center;
+                        Text { text: c.name; color: Theme.text; font-weight: 600; }
+                        Text { text: c.hint; color: Theme.text-faint; font-size: Theme.size-small; overflow: elide; }
+                    }
+                    ValueField {
+                        width: 240px;
+                        height: Theme.row;
+                        y: (parent.height - self.height) / 2;
+                        show-name: false;
+                        param: c.param;
+                        changed(v) => { MixerState.set-level(i, v); }
+                        begin-edit => { MixerState.begin-edit(); }
+                    }
+                    Meter {
+                        level: c.level;
+                        min-width: 120px;
+                        height: 10px;
+                        y: (parent.height - self.height) / 2;
+                        segments: 24;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+        }
+        // App audio passthrough.
+        VerticalLayout {
+        width: 330px;
+        alignment: start;
+        Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                HorizontalLayout {
+                    Header { text: "App audio"; horizontal-stretch: 1; }
+                    IconKey { icon: @image-url("../../assets/icons/refresh-cw.svg"); tooltip: "Look for apps again"; enabled: MixerState.pass-supported; clicked => { MixerState.refresh-apps(); } }
+                }
+                Text {
+                    text: MixerState.pass-supported
+                        ? "Play an app's sound (music, a video, a game) through your mic. Switch it on below."
+                        : "Playing an app's sound through your mic isn't available on this system yet.";
+                    color: Theme.text-dim;
+                    wrap: word-wrap;
+                }
+                if MixerState.pass-supported: HorizontalLayout {
+                    spacing: 6px;
+                    Key { text: "To mic"; led: true; checked: MixerState.pass-to-mic; clicked => { MixerState.toggle-pass-mic(); } }
+                    if MixerState.pass-moves-apps: Key { text: "To me"; led: true; checked: MixerState.pass-to-me; tooltip: "You stop hearing an app while it's passed through, unless this is on"; clicked => { MixerState.toggle-pass-me(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if MixerState.pass-supported && MixerState.apps.length == 0: Text {
+                    text: "No app is playing sound right now. Start some audio, then refresh.";
+                    color: Theme.text-faint;
+                    wrap: word-wrap;
+                }
+                for a[i] in MixerState.apps: Rectangle {
+                    height: 44px;
+                    border-radius: 8px;
+                    background: a.on ? Theme.on-dim : Theme.casing-deep;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 8px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: a.name; color: Theme.text; font-weight: 600; overflow: elide; }
+                            if a.detail != "": Text { text: a.detail; color: Theme.text-dim; font-size: Theme.size-small; overflow: elide; }
+                        }
+                        Check { checked: a.on; toggled => { MixerState.toggle-app(i); } }
+                    }
+                }
+                if MixerState.pass-status != "": Text { text: MixerState.pass-status; color: Theme.warn; font-size: Theme.size-small; wrap: word-wrap; }
+            }
+        }
+        }
+    }
+}

@@ -1,0 +1,13 @@
+import { Theme } from "../theme.slint";
+
+export component PlaceholderPage inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    background: transparent;
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        Text { text: root.title; color: Theme.text; horizontal-alignment: center; font-size: 16px; }
+        Text { text: root.text; color: Theme.text-faint; horizontal-alignment: center; wrap: word-wrap; }
+    }
+}

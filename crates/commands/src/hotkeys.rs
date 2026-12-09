@@ -1,0 +1,530 @@
+//! Global hotkeys: keys that work while another app (a game, Discord…) has focus.
+//!
+//! Three backends, chosen by [`auto_backend`]:
+//! * [`GlobalHotkeyBackend`] (the `global-hotkey` crate) on Windows, macOS and Linux/X11.
+//!   On Windows and macOS it needs the app's main-thread event loop, which Slint provides:
+//!   create the backend on the main thread.
+//! * [`PortalBackend`] on Linux/Wayland: the XDG GlobalShortcuts portal (KDE Plasma, GNOME 48+).
+//!   The desktop shows its own dialog to confirm or change the keys.
+//! * [`EvdevBackend`] on Linux as a fallback: reads keyboards directly from `/dev/input`, which
+//!   needs the user to be in the `input` group. It also sees key releases on every desktop.
+//!
+//! Register everything after [`HotkeyBackend::unregister_all`], then call
+//! [`HotkeyBackend::commit`]; events arrive on the receiver returned with the backend.
+
+use crossbeam_channel::{Receiver, Sender, unbounded};
+
+use crate::model::Hotkey;
+
+/// A registered hotkey went down or up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HotkeyEvent {
+    pub id: u32,
+    pub pressed: bool,
+}
+
+/// A way of getting global hotkeys from the system.
+pub trait HotkeyBackend {
+    /// Add a hotkey. Some backends only apply it on [`commit`](Self::commit).
+    fn register(&mut self, id: u32, hotkey: &Hotkey) -> anyhow::Result<()>;
+    fn unregister_all(&mut self);
+    /// Apply the registrations made since the last `unregister_all`.
+    fn commit(&mut self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    /// Short name for the UI ("X11/Windows/macOS", "Desktop portal", "Input devices").
+    fn name(&self) -> &str;
+    /// Whether key releases are reported (needed for hold-to-talk style commands).
+    fn reports_release(&self) -> bool;
+}
+
+/// Pick the best backend for this system. Must be called on the main thread.
+pub fn auto_backend() -> anyhow::Result<(Box<dyn HotkeyBackend>, Receiver<HotkeyEvent>)> {
+    let (tx, rx) = unbounded();
+    #[cfg(target_os = "linux")]
+    {
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland");
+        if wayland {
+            match linux::PortalBackend::new(tx.clone()) {
+                Ok(b) => return Ok((Box::new(b), rx)),
+                Err(e) => log::info!("desktop portal shortcuts unavailable ({e:#}); trying input devices"),
+            }
+            let b = linux::EvdevBackend::new(tx)?;
+            return Ok((Box::new(b), rx));
+        }
+    }
+    let b = GlobalHotkeyBackend::new(tx)?;
+    Ok((Box::new(b), rx))
+}
+
+// ---------- global-hotkey (Windows, macOS, X11) ----------
+
+/// Hotkeys through the `global-hotkey` crate.
+pub struct GlobalHotkeyBackend {
+    manager: global_hotkey::GlobalHotKeyManager,
+    registered: Vec<global_hotkey::hotkey::HotKey>,
+    ids: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<u32, u32>>>,
+}
+
+impl GlobalHotkeyBackend {
+    pub fn new(events: Sender<HotkeyEvent>) -> anyhow::Result<Self> {
+        let manager = global_hotkey::GlobalHotKeyManager::new().map_err(|e| anyhow::anyhow!("global hotkeys unavailable: {e}"))?;
+        let ids: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<u32, u32>>> = Default::default();
+        let map = ids.clone();
+        global_hotkey::GlobalHotKeyEvent::set_event_handler(Some(move |ev: global_hotkey::GlobalHotKeyEvent| {
+            let ours = map.lock().ok().and_then(|m| m.get(&ev.id()).copied());
+            if let Some(id) = ours {
+                let pressed = ev.state() == global_hotkey::HotKeyState::Pressed;
+                let _ = events.send(HotkeyEvent { id, pressed });
+            }
+        }));
+        Ok(Self { manager, registered: Vec::new(), ids })
+    }
+
+    fn convert(hk: &Hotkey) -> anyhow::Result<global_hotkey::hotkey::HotKey> {
+        use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+        let code: Code = hk.key.parse().map_err(|_| anyhow::anyhow!("key {} isn't supported for global hotkeys", hk.key))?;
+        let mut mods = Modifiers::empty();
+        if hk.mods.ctrl {
+            mods |= Modifiers::CONTROL;
+        }
+        if hk.mods.alt {
+            mods |= Modifiers::ALT;
+        }
+        if hk.mods.shift {
+            mods |= Modifiers::SHIFT;
+        }
+        if hk.mods.meta {
+            mods |= Modifiers::META;
+        }
+        Ok(HotKey::new((!mods.is_empty()).then_some(mods), code))
+    }
+}
+
+impl HotkeyBackend for GlobalHotkeyBackend {
+    fn register(&mut self, id: u32, hotkey: &Hotkey) -> anyhow::Result<()> {
+        let hk = Self::convert(hotkey)?;
+        self.manager
+            .register(hk)
+            .map_err(|e| anyhow::anyhow!("{} is taken by another app or the system ({e})", hotkey.label()))?;
+        if let Ok(mut m) = self.ids.lock() {
+            m.insert(hk.id(), id);
+        }
+        self.registered.push(hk);
+        Ok(())
+    }
+
+    fn unregister_all(&mut self) {
+        if !self.registered.is_empty() {
+            let _ = self.manager.unregister_all(&self.registered);
+            self.registered.clear();
+        }
+        if let Ok(mut m) = self.ids.lock() {
+            m.clear();
+        }
+    }
+
+    fn name(&self) -> &str {
+        "System hotkeys"
+    }
+
+    fn reports_release(&self) -> bool {
+        true
+    }
+}
+
+impl Drop for GlobalHotkeyBackend {
+    fn drop(&mut self) {
+        self.unregister_all();
+        global_hotkey::GlobalHotKeyEvent::set_event_handler(None::<fn(global_hotkey::GlobalHotKeyEvent)>);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub use linux::{EvdevBackend, PortalBackend, VIRTUAL_DEVICE_NAME, evdev_key, portal_trigger};
+
+/// Name of Yappatone's virtual keyboard, as bytes for the uinput builder.
+#[cfg(target_os = "linux")]
+pub(crate) const VIRTUAL_DEVICE_NAME_BYTES: &str = linux::VIRTUAL_DEVICE_NAME;
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use anyhow::{Context, anyhow, bail};
+    use crossbeam_channel::Sender;
+    use evdev::{EventSummary, KeyCode};
+
+    use super::{HotkeyBackend, HotkeyEvent};
+    use crate::model::{Hotkey, Modifiers};
+
+    /// Name of Yappatone's own virtual keyboard (see `input.rs`); never read as a hotkey source.
+    pub const VIRTUAL_DEVICE_NAME: &str = "Yappatone virtual input";
+
+    /// Map a W3C key code to a Linux input key code.
+    pub fn evdev_key(code: &str) -> Option<KeyCode> {
+        use KeyCode as K;
+        Some(match code {
+            "KeyA" => K::KEY_A, "KeyB" => K::KEY_B, "KeyC" => K::KEY_C, "KeyD" => K::KEY_D, "KeyE" => K::KEY_E,
+            "KeyF" => K::KEY_F, "KeyG" => K::KEY_G, "KeyH" => K::KEY_H, "KeyI" => K::KEY_I, "KeyJ" => K::KEY_J,
+            "KeyK" => K::KEY_K, "KeyL" => K::KEY_L, "KeyM" => K::KEY_M, "KeyN" => K::KEY_N, "KeyO" => K::KEY_O,
+            "KeyP" => K::KEY_P, "KeyQ" => K::KEY_Q, "KeyR" => K::KEY_R, "KeyS" => K::KEY_S, "KeyT" => K::KEY_T,
+            "KeyU" => K::KEY_U, "KeyV" => K::KEY_V, "KeyW" => K::KEY_W, "KeyX" => K::KEY_X, "KeyY" => K::KEY_Y,
+            "KeyZ" => K::KEY_Z,
+            "Digit0" => K::KEY_0, "Digit1" => K::KEY_1, "Digit2" => K::KEY_2, "Digit3" => K::KEY_3, "Digit4" => K::KEY_4,
+            "Digit5" => K::KEY_5, "Digit6" => K::KEY_6, "Digit7" => K::KEY_7, "Digit8" => K::KEY_8, "Digit9" => K::KEY_9,
+            "F1" => K::KEY_F1, "F2" => K::KEY_F2, "F3" => K::KEY_F3, "F4" => K::KEY_F4, "F5" => K::KEY_F5, "F6" => K::KEY_F6,
+            "F7" => K::KEY_F7, "F8" => K::KEY_F8, "F9" => K::KEY_F9, "F10" => K::KEY_F10, "F11" => K::KEY_F11, "F12" => K::KEY_F12,
+            "F13" => K::KEY_F13, "F14" => K::KEY_F14, "F15" => K::KEY_F15, "F16" => K::KEY_F16, "F17" => K::KEY_F17,
+            "F18" => K::KEY_F18, "F19" => K::KEY_F19, "F20" => K::KEY_F20, "F21" => K::KEY_F21, "F22" => K::KEY_F22,
+            "F23" => K::KEY_F23, "F24" => K::KEY_F24,
+            "Space" => K::KEY_SPACE, "Enter" => K::KEY_ENTER, "Tab" => K::KEY_TAB, "Escape" => K::KEY_ESC,
+            "Backspace" => K::KEY_BACKSPACE, "Delete" => K::KEY_DELETE, "Insert" => K::KEY_INSERT, "Home" => K::KEY_HOME,
+            "End" => K::KEY_END, "PageUp" => K::KEY_PAGEUP, "PageDown" => K::KEY_PAGEDOWN, "ArrowUp" => K::KEY_UP,
+            "ArrowDown" => K::KEY_DOWN, "ArrowLeft" => K::KEY_LEFT, "ArrowRight" => K::KEY_RIGHT,
+            "Minus" => K::KEY_MINUS, "Equal" => K::KEY_EQUAL, "BracketLeft" => K::KEY_LEFTBRACE,
+            "BracketRight" => K::KEY_RIGHTBRACE, "Backslash" => K::KEY_BACKSLASH, "Semicolon" => K::KEY_SEMICOLON,
+            "Quote" => K::KEY_APOSTROPHE, "Comma" => K::KEY_COMMA, "Period" => K::KEY_DOT, "Slash" => K::KEY_SLASH,
+            "Backquote" => K::KEY_GRAVE,
+            "Numpad0" => K::KEY_KP0, "Numpad1" => K::KEY_KP1, "Numpad2" => K::KEY_KP2, "Numpad3" => K::KEY_KP3,
+            "Numpad4" => K::KEY_KP4, "Numpad5" => K::KEY_KP5, "Numpad6" => K::KEY_KP6, "Numpad7" => K::KEY_KP7,
+            "Numpad8" => K::KEY_KP8, "Numpad9" => K::KEY_KP9, "NumpadAdd" => K::KEY_KPPLUS,
+            "NumpadSubtract" => K::KEY_KPMINUS, "NumpadMultiply" => K::KEY_KPASTERISK, "NumpadDivide" => K::KEY_KPSLASH,
+            "NumpadEnter" => K::KEY_KPENTER, "NumpadDecimal" => K::KEY_KPDOT,
+            "CapsLock" => K::KEY_CAPSLOCK, "PrintScreen" => K::KEY_SYSRQ, "ScrollLock" => K::KEY_SCROLLLOCK,
+            "Pause" => K::KEY_PAUSE, "MediaPlayPause" => K::KEY_PLAYPAUSE, "MediaTrackNext" => K::KEY_NEXTSONG,
+            "MediaTrackPrevious" => K::KEY_PREVIOUSSONG, "MediaStop" => K::KEY_STOPCD,
+            "AudioVolumeUp" => K::KEY_VOLUMEUP, "AudioVolumeDown" => K::KEY_VOLUMEDOWN, "AudioVolumeMute" => K::KEY_MUTE,
+            "ControlLeft" => K::KEY_LEFTCTRL, "ControlRight" => K::KEY_RIGHTCTRL, "ShiftLeft" => K::KEY_LEFTSHIFT,
+            "ShiftRight" => K::KEY_RIGHTSHIFT, "AltLeft" => K::KEY_LEFTALT, "AltRight" => K::KEY_RIGHTALT,
+            "MetaLeft" => K::KEY_LEFTMETA, "MetaRight" => K::KEY_RIGHTMETA,
+            _ => return None,
+        })
+    }
+
+    // ---------- evdev ----------
+
+    const INPUT_HELP: &str = "Global hotkeys on this desktop need access to your keyboards. \
+        Add yourself to the input group (`sudo usermod -aG input $USER`), then log out and back in.";
+
+    #[derive(Default)]
+    struct Shared {
+        combos: Vec<(u32, Modifiers, KeyCode)>,
+    }
+
+    /// Reads keyboards from `/dev/input` on background threads.
+    pub struct EvdevBackend {
+        shared: Arc<Mutex<Shared>>,
+        stop: Arc<AtomicBool>,
+        devices: usize,
+    }
+
+    impl EvdevBackend {
+        pub fn new(events: Sender<HotkeyEvent>) -> anyhow::Result<Self> {
+            let shared: Arc<Mutex<Shared>> = Default::default();
+            let stop = Arc::new(AtomicBool::new(false));
+            let mut devices = 0;
+            for (path, dev) in evdev::enumerate() {
+                if dev.name() == Some(VIRTUAL_DEVICE_NAME) {
+                    continue;
+                }
+                let is_keyboard = dev.supported_keys().is_some_and(|k| k.contains(KeyCode::KEY_A) && k.contains(KeyCode::KEY_ENTER));
+                if !is_keyboard {
+                    continue;
+                }
+                devices += 1;
+                let (shared, stop, events) = (shared.clone(), stop.clone(), events.clone());
+                let name = format!("yappatone-keys-{}", path.display());
+                std::thread::Builder::new().name(name).spawn(move || watch(dev, shared, stop, events))?;
+            }
+            if devices == 0 {
+                let readable = std::fs::read_dir("/dev/input")
+                    .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("event") && std::fs::File::open(e.path()).is_ok()))
+                    .unwrap_or(false);
+                if readable {
+                    bail!("no keyboard was found in /dev/input");
+                }
+                bail!("{INPUT_HELP}");
+            }
+            Ok(Self { shared, stop, devices })
+        }
+
+        /// How many keyboards are being watched.
+        pub fn device_count(&self) -> usize {
+            self.devices
+        }
+    }
+
+    fn watch(mut dev: evdev::Device, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>, events: Sender<HotkeyEvent>) {
+        let mut mods = Modifiers::default();
+        let mut held: HashMap<KeyCode, Vec<u32>> = HashMap::new();
+        while !stop.load(Ordering::Relaxed) {
+            let batch: Vec<_> = match dev.fetch_events() {
+                Ok(evs) => evs.collect(),
+                Err(e) => {
+                    log::info!("keyboard stopped: {e}");
+                    return;
+                }
+            };
+            for ev in batch {
+                let EventSummary::Key(_, key, value) = ev.destructure() else { continue };
+                let down = value == 1;
+                if value == 2 {
+                    continue; // auto-repeat
+                }
+                match key {
+                    KeyCode::KEY_LEFTCTRL | KeyCode::KEY_RIGHTCTRL => mods.ctrl = down,
+                    KeyCode::KEY_LEFTALT | KeyCode::KEY_RIGHTALT => mods.alt = down,
+                    KeyCode::KEY_LEFTSHIFT | KeyCode::KEY_RIGHTSHIFT => mods.shift = down,
+                    KeyCode::KEY_LEFTMETA | KeyCode::KEY_RIGHTMETA => mods.meta = down,
+                    _ => {}
+                }
+                if down {
+                    let ids: Vec<u32> = match shared.lock() {
+                        Ok(s) => s.combos.iter().filter(|(_, m, k)| *k == key && *m == mods).map(|(id, _, _)| *id).collect(),
+                        Err(_) => return,
+                    };
+                    for id in &ids {
+                        let _ = events.send(HotkeyEvent { id: *id, pressed: true });
+                    }
+                    if !ids.is_empty() {
+                        held.insert(key, ids);
+                    }
+                } else if let Some(ids) = held.remove(&key) {
+                    for id in ids {
+                        let _ = events.send(HotkeyEvent { id, pressed: false });
+                    }
+                }
+            }
+        }
+    }
+
+    impl HotkeyBackend for EvdevBackend {
+        fn register(&mut self, id: u32, hotkey: &Hotkey) -> anyhow::Result<()> {
+            let key = evdev_key(&hotkey.key).ok_or_else(|| anyhow!("key {} isn't supported", hotkey.label()))?;
+            self.shared.lock().map_err(|_| anyhow!("hotkey thread crashed"))?.combos.push((id, hotkey.mods, key));
+            Ok(())
+        }
+
+        fn unregister_all(&mut self) {
+            if let Ok(mut s) = self.shared.lock() {
+                s.combos.clear();
+            }
+        }
+
+        fn name(&self) -> &str {
+            "Input devices"
+        }
+
+        fn reports_release(&self) -> bool {
+            true
+        }
+    }
+
+    impl Drop for EvdevBackend {
+        fn drop(&mut self) {
+            // Threads notice on their next key event.
+            self.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    // ---------- XDG desktop portal ----------
+
+    /// The app id Yappatone registers with the desktop portal (matches its .desktop file).
+    pub const APP_ID: &str = "io.github.yappatone.Yappatone";
+
+    enum PortalMsg {
+        Bind(Vec<(u32, Hotkey)>),
+        Stop,
+    }
+
+    /// Hotkeys through the XDG GlobalShortcuts portal, on a background thread.
+    pub struct PortalBackend {
+        tx: tokio::sync::mpsc::UnboundedSender<PortalMsg>,
+        pending: Vec<(u32, Hotkey)>,
+    }
+
+    /// The trigger in the shortcut-string format the portal expects, e.g. "CTRL+SHIFT+a".
+    pub fn portal_trigger(hk: &Hotkey) -> Option<String> {
+        let mut s = String::new();
+        for (on, name) in [(hk.mods.ctrl, "CTRL"), (hk.mods.alt, "ALT"), (hk.mods.shift, "SHIFT"), (hk.mods.meta, "LOGO")] {
+            if on {
+                s.push_str(name);
+                s.push('+');
+            }
+        }
+        s.push_str(hk.info()?.keysym);
+        Some(s)
+    }
+
+    impl PortalBackend {
+        pub fn new(events: Sender<HotkeyEvent>) -> anyhow::Result<Self> {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let (ready_tx, ready_rx) = crossbeam_channel::bounded::<anyhow::Result<()>>(1);
+            std::thread::Builder::new().name("yappatone-portal".into()).spawn(move || {
+                let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                    Ok(rt) => rt,
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e.into()));
+                        return;
+                    }
+                };
+                rt.block_on(portal_main(rx, events, ready_tx));
+            })?;
+            match ready_rx.recv_timeout(Duration::from_secs(3)) {
+                Ok(Ok(())) => Ok(Self { tx, pending: Vec::new() }),
+                Ok(Err(e)) => Err(e),
+                Err(_) => Err(anyhow!("the desktop portal didn't answer")),
+            }
+        }
+    }
+
+    async fn portal_main(
+        mut rx: tokio::sync::mpsc::UnboundedReceiver<PortalMsg>,
+        events: Sender<HotkeyEvent>,
+        ready: crossbeam_channel::Sender<anyhow::Result<()>>,
+    ) {
+        use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
+        use futures_util::StreamExt;
+
+        // Apps outside Flatpak tell the portal who they are (newer portals need this).
+        if let Ok(id) = ashpd::AppID::try_from(APP_ID) {
+            let _ = ashpd::register_host_app(id).await;
+        }
+        let portal = match GlobalShortcuts::new().await.context("the GlobalShortcuts portal isn't available") {
+            Ok(p) => p,
+            Err(e) => {
+                let _ = ready.send(Err(e));
+                return;
+            }
+        };
+        let (mut activated, mut deactivated) = match (portal.receive_activated().await, portal.receive_deactivated().await) {
+            (Ok(a), Ok(d)) => (Box::pin(a), Box::pin(d)),
+            (Err(e), _) | (_, Err(e)) => {
+                let _ = ready.send(Err(e.into()));
+                return;
+            }
+        };
+        let _ = ready.send(Ok(()));
+        let mut session = None;
+        let parse = |id: &str| id.strip_prefix("yappatone-").and_then(|n| n.parse::<u32>().ok());
+        loop {
+            tokio::select! {
+                msg = rx.recv() => match msg {
+                    Some(PortalMsg::Bind(list)) => {
+                        if let Some(s) = session.take() {
+                            let s: ashpd::desktop::Session<GlobalShortcuts> = s;
+                            let _ = s.close().await;
+                        }
+                        if list.is_empty() {
+                            continue;
+                        }
+                        let shortcuts: Vec<NewShortcut> = list
+                            .iter()
+                            .map(|(id, hk)| NewShortcut::new(format!("yappatone-{id}"), hk.label()).preferred_trigger(portal_trigger(hk).as_deref()))
+                            .collect();
+                        match portal.create_session(Default::default()).await {
+                            Ok(s) => {
+                                match portal.bind_shortcuts(&s, &shortcuts, None, Default::default()).await.and_then(|r| r.response()) {
+                                    Ok(bound) => log::info!("desktop portal bound {} shortcut(s)", bound.shortcuts().len()),
+                                    Err(e) => log::warn!("binding shortcuts failed: {e}"),
+                                }
+                                session = Some(s);
+                            }
+                            Err(e) => log::warn!("couldn't start a shortcuts session: {e}"),
+                        }
+                    }
+                    Some(PortalMsg::Stop) | None => break,
+                },
+                Some(a) = activated.next() => {
+                    if let Some(id) = parse(a.shortcut_id()) {
+                        let _ = events.send(HotkeyEvent { id, pressed: true });
+                    }
+                },
+                Some(d) = deactivated.next() => {
+                    if let Some(id) = parse(d.shortcut_id()) {
+                        let _ = events.send(HotkeyEvent { id, pressed: false });
+                    }
+                },
+            }
+        }
+        if let Some(s) = session {
+            let _ = s.close().await;
+        }
+    }
+
+    impl HotkeyBackend for PortalBackend {
+        fn register(&mut self, id: u32, hotkey: &Hotkey) -> anyhow::Result<()> {
+            portal_trigger(hotkey).ok_or_else(|| anyhow!("key {} isn't supported", hotkey.label()))?;
+            self.pending.push((id, hotkey.clone()));
+            Ok(())
+        }
+
+        fn unregister_all(&mut self) {
+            self.pending.clear();
+        }
+
+        fn commit(&mut self) -> anyhow::Result<()> {
+            self.tx.send(PortalMsg::Bind(self.pending.clone())).map_err(|_| anyhow!("the portal thread stopped"))
+        }
+
+        fn name(&self) -> &str {
+            "Desktop shortcuts"
+        }
+
+        fn reports_release(&self) -> bool {
+            true
+        }
+    }
+
+    impl Drop for PortalBackend {
+        fn drop(&mut self) {
+            let _ = self.tx.send(PortalMsg::Stop);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn every_known_key_maps() {
+            for k in crate::keys::KEYS {
+                assert!(evdev_key(k.code).is_some(), "{} has no evdev code", k.code);
+            }
+        }
+
+        #[test]
+        fn portal_triggers() {
+            let hk: Hotkey = "ctrl+shift+a".parse().unwrap();
+            assert_eq!(portal_trigger(&hk).unwrap(), "CTRL+SHIFT+a");
+            let hk: Hotkey = "super+F5".parse().unwrap();
+            assert_eq!(portal_trigger(&hk).unwrap(), "LOGO+F5");
+        }
+
+        /// Opens the keyboards (needs the input group) without registering anything.
+        #[test]
+        #[ignore]
+        fn evdev_opens_keyboards() {
+            let (tx, _rx) = crossbeam_channel::unbounded();
+            let b = EvdevBackend::new(tx).unwrap();
+            assert!(b.device_count() > 0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_known_key_converts_for_global_hotkey() {
+        for k in crate::keys::KEYS {
+            let hk = Hotkey::new(Default::default(), k.code);
+            assert!(GlobalHotkeyBackend::convert(&hk).is_ok(), "{}", k.code);
+        }
+    }
+}

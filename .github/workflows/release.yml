@@ -1,0 +1,59 @@
+name: Release
+
+# Push a tag like v0.1.0 to build Linux and Windows downloads and attach them to a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    # The oldest supported runner, so the binary works on older distributions too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config clang libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libxkbcommon-dev libfontconfig1-dev libx11-dev libxi-dev libxtst-dev libudev-dev
+      - name: Build
+        run: cargo build --release -p yappatone
+      - name: Package
+        run: |
+          name=yappatone-${GITHUB_REF_NAME}-linux-x86_64
+          mkdir -p $name/docs
+          cp target/release/yappatone README.md LICENSE THIRD_PARTY.md $name/
+          cp docs/*.md $name/docs/
+          cp packaging/linux/yappatone.desktop packaging/linux/yappatone.svg $name/
+          tar czf $name.tar.gz $name
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: yappatone-*.tar.gz
+          generate_release_notes: true
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release -p yappatone
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "yappatone-$env:GITHUB_REF_NAME-windows-x86_64"
+          New-Item -ItemType Directory -Path "$name/docs" | Out-Null
+          Copy-Item target/release/yappatone.exe, README.md, LICENSE, THIRD_PARTY.md $name/
+          Copy-Item docs/*.md "$name/docs/"
+          Set-Content -Path "$name/Yappatone (software rendering).bat" -Value "@start `"`" `"%~dp0yappatone.exe`" --software-render"
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: yappatone-*.zip

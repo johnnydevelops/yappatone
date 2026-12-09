@@ -1,0 +1,242 @@
+// The Speak page: type, pick a voice, and talk through the virtual mic.
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Key, IconKey, Field, Check, Header, DimLabel, Sep, Panel, Meter } from "../widgets/basic.slint";
+import { ParamItem, ValueField, Dropdown } from "../widgets/controls.slint";
+
+export struct SpokenItem {
+    text: string,
+    detail: string,
+}
+
+export global SpeakState {
+    in property <[string]> engines;
+    in property <int> engine;
+    in property <bool> available: true;
+    in property <string> setup-hint;
+    in property <string> setup-url;
+    in property <[string]> voices;
+    in property <int> voice;
+    in property <string> voices-status;
+    in property <[ParamItem]> params;
+    in-out property <string> text;
+    in property <bool> to-mic: true;
+    in property <bool> to-me: true;
+    in property <bool> busy;
+    in property <string> status;
+    in property <[SpokenItem]> history;
+    // Setting up a missing engine.
+    in property <bool> can-install;
+    in property <string> install-note;
+    in property <bool> installing;
+    in property <float> install-progress;
+    in property <string> install-status;
+    // Piper voices that can be downloaded.
+    in property <[string]> piper-catalog;
+    in property <bool> show-catalog;
+
+    callback select-engine(int);
+    callback select-voice(int);
+    callback set-param(int, float);
+    callback speak();
+    callback stop();
+    callback toggle-to-mic();
+    callback toggle-to-me();
+    callback save-sound();
+    callback replay(int);
+    callback save-history(int);
+    callback open-url(string);
+    callback open-setup();
+    callback install-engine();
+    callback cancel-install();
+    callback install-voice(int);
+}
+
+export component SpeakPage inherits Rectangle {
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        Panel {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    for e[i] in SpeakState.engines: Key {
+                        text: e;
+                        checked: i == SpeakState.engine;
+                        clicked => { SpeakState.select-engine(i); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if !SpeakState.available: Rectangle {
+                    border-radius: 10px;
+                    background: Theme.casing-deep;
+                    border-width: 1px;
+                    border-color: Theme.warn.with-alpha(0.5);
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Text {
+                            text: SpeakState.can-install ? "This engine isn't set up yet" : "This engine needs a little setup";
+                            color: Theme.warn;
+                            font-weight: 600;
+                            font-size: Theme.size-title;
+                        }
+                        Text { text: SpeakState.can-install ? SpeakState.install-note : SpeakState.setup-hint; color: Theme.text; wrap: word-wrap; }
+                        if SpeakState.installing: VerticalLayout {
+                            spacing: 6px;
+                            Meter { height: 9px; level: SpeakState.install-progress; segments: 30; }
+                            Text { text: SpeakState.install-status; color: Theme.text-dim; font-size: Theme.size-small; }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            if SpeakState.can-install && !SpeakState.installing: Key {
+                                bone: true;
+                                icon: @image-url("../../assets/icons/download.svg");
+                                text: "Set it up for me";
+                                clicked => { SpeakState.install-engine(); }
+                            }
+                            if SpeakState.installing: Key { text: "Cancel"; clicked => { SpeakState.cancel-install(); } }
+                            if !SpeakState.can-install && SpeakState.setup-url != "": Key {
+                                bone: true;
+                                icon: @image-url("../../assets/icons/external-link.svg");
+                                text: "Open download page";
+                                clicked => { SpeakState.open-url(SpeakState.setup-url); }
+                            }
+                            Key { icon: @image-url("../../assets/icons/settings.svg"); text: "Go to Setup"; clicked => { SpeakState.open-setup(); } }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Dropdown {
+                        horizontal-stretch: 1;
+                        label: "Voice";
+                        choices: SpeakState.voices;
+                        current: SpeakState.voice;
+                        selected(i) => { SpeakState.select-voice(i); }
+                    }
+                    if SpeakState.voices-status != "": Text { text: SpeakState.voices-status; color: Theme.text-dim; vertical-alignment: center; }
+                    if SpeakState.show-catalog && !SpeakState.installing: Dropdown {
+                        width: 220px;
+                        icon: @image-url("../../assets/icons/download.svg");
+                        display: "Get another voice";
+                        current: -1;
+                        choices: SpeakState.piper-catalog;
+                        selected(i) => { SpeakState.install-voice(i); }
+                    }
+                }
+                if SpeakState.installing && SpeakState.available: HorizontalLayout {
+                    spacing: 8px;
+                    Meter { height: 9px; y: (parent.height - self.height) / 2; level: SpeakState.install-progress; segments: 30; horizontal-stretch: 1; }
+                    Text { text: SpeakState.install-status; color: Theme.text-dim; font-size: Theme.size-small; }
+                    Key { text: "Cancel"; clicked => { SpeakState.cancel-install(); } }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 120px;
+                    border-radius: 10px;
+                    background: Theme.casing-deep;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    FocusScope {
+                        x: 4px;
+                        y: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height - 8px;
+                        capture-key-pressed(e) => {
+                            if (e.text == Key.Return && e.modifiers.control) {
+                                SpeakState.speak();
+                                return accept;
+                            }
+                            return reject;
+                        }
+                        TextEdit {
+                            width: parent.width;
+                            height: parent.height;
+                            text <=> SpeakState.text;
+                            font-size: 16px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if SpeakState.text == "": Text {
+                        x: 16px;
+                        y: 14px;
+                        text: "Type something to say. Ctrl+Enter speaks it.";
+                        color: Theme.text-faint;
+                        font-size: 16px;
+                    }
+                }
+                Rectangle {
+                    height: ceil(SpeakState.params.length / 3) * (Theme.row + 6px);
+                    for p[i] in SpeakState.params: ValueField {
+                        x: mod(i, 3) * ((parent.width - 12px) / 3 + 6px);
+                        y: floor(i / 3) * (Theme.row + 6px);
+                        width: (parent.width - 12px) / 3;
+                        height: Theme.row;
+                        param: p;
+                        accent: Theme.on;
+                        changed(v) => { SpeakState.set-param(i, v); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Key {
+                        bone: !SpeakState.busy;
+                        icon: @image-url("../../assets/icons/message-square-text.svg");
+                        text: SpeakState.busy ? "Working…" : "Speak";
+                        // Pressing Speak on an engine that isn't set up yet sets it up, then speaks.
+                        enabled: (SpeakState.available || SpeakState.can-install) && !SpeakState.busy && !SpeakState.installing;
+                        clicked => { SpeakState.speak(); }
+                    }
+                    Key { icon: @image-url("../../assets/icons/square.svg"); text: "Stop"; clicked => { SpeakState.stop(); } }
+                    Key { text: "To mic"; led: true; checked: SpeakState.to-mic; clicked => { SpeakState.toggle-to-mic(); } }
+                    Key { text: "To me"; led: true; checked: SpeakState.to-me; clicked => { SpeakState.toggle-to-me(); } }
+                    Text { text: SpeakState.status; color: Theme.text-dim; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Key { icon: @image-url("../../assets/icons/save.svg"); text: "Save as sound"; tooltip: "Keep the last thing said on the soundboard"; clicked => { SpeakState.save-sound(); } }
+                }
+            }
+        }
+        Panel {
+            width: 290px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Header { text: "Said recently"; }
+                if SpeakState.history.length == 0: Text {
+                    text: "Things you say show up here, ready to say again.";
+                    color: Theme.text-faint;
+                    wrap: word-wrap;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 4px;
+                        for h[i] in SpeakState.history: Rectangle {
+                            height: 52px;
+                            border-radius: 8px;
+                            background: hta.has-hover ? Theme.panel-raised : Theme.casing-deep;
+                            hta := TouchArea { clicked => { SpeakState.replay(i); } }
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text { text: h.text; color: Theme.text; overflow: elide; }
+                                    Text { text: h.detail; color: Theme.text-faint; font-size: Theme.size-small; overflow: elide; }
+                                }
+                                IconKey { y: 12px; icon: @image-url("../../assets/icons/save.svg"); tooltip: "Save as sound"; clicked => { SpeakState.save-history(i); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

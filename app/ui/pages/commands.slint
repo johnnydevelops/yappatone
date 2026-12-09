@@ -1,0 +1,444 @@
+// Voice commands and hotkeys: say a phrase or press a key, and a list of actions runs.
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Key, IconKey, Field, Check, Header, DimLabel, Sep, Panel, Meter } from "../widgets/basic.slint";
+import { Dropdown } from "../widgets/controls.slint";
+
+export struct ProfileItem {
+    name: string,
+    enabled: bool,
+    count: int,
+    // Generated from sounds/voices; not editable here.
+    builtin: bool,
+}
+
+export struct CommandItem {
+    name: string,
+    phrases: string,
+    hotkey: string,
+    enabled: bool,
+}
+
+export struct ActionItem {
+    kind: string,
+    value: string,
+    hint: string,
+    has-value: bool,
+    // Quick picks for the value (sounds, voices, on/off…).
+    choices: [string],
+    // 0: free text (with quick picks), 1: only a choice from `choices`, 2: a program path with Browse.
+    mode: int,
+    // The current choice (mode 1).
+    choice: int,
+}
+
+export struct LogItem {
+    text: string,
+    kind: int, // 0 heard, 1 ran, 2 error
+}
+
+export global CommandsState {
+    in property <[ProfileItem]> profiles;
+    in property <int> profile;
+    in property <[CommandItem]> commands;
+    in property <int> command: -1;
+    in property <bool> editable: true;
+
+    // The command being edited.
+    in property <string> cmd-name;
+    in property <string> cmd-phrases;
+    in property <string> cmd-hotkey;
+    in property <bool> cmd-hold;
+    in property <bool> cmd-enabled;
+    in property <[ActionItem]> actions;
+    in property <[ActionItem]> release-actions;
+    in property <[string]> action-kinds;
+    in property <string> phrase-preview;
+
+    // Listening.
+    in property <bool> listening;
+    in property <bool> recognizer-ready;
+    in property <string> recognizer-status;
+    in property <bool> downloading;
+    in property <float> download-progress;
+    in property <int> mode;
+    in property <string> wake-word;
+    in property <string> ptt-hotkey;
+    in property <string> heard;
+    in property <[LogItem]> log;
+    in property <string> hotkey-backend;
+
+    // Hotkey capture overlay.
+    in property <bool> capturing;
+    in property <string> capture-for;
+
+    callback select-profile(int);
+    callback new-profile();
+    callback rename-profile(string);
+    callback delete-profile();
+    callback toggle-profile(int, bool);
+    callback select-command(int);
+    callback new-command();
+    callback delete-command();
+    callback duplicate-command();
+    callback toggle-command(int, bool);
+    callback test-command();
+    callback set-name(string);
+    callback set-phrases(string);
+    callback capture-hotkey();
+    callback clear-hotkey();
+    callback set-hold(bool);
+    // list (0 actions, 1 release), index, …
+    callback add-action(int, int);
+    callback set-action-value(int, int, string);
+    callback pick-action-value(int, int, int);
+    callback move-action(int, int, int);
+    callback remove-action(int, int);
+    callback browse-action(int, int);
+
+    callback toggle-listening();
+    callback download-recognizer();
+    callback set-mode(int);
+    callback set-wake-word(string);
+    callback capture-ptt();
+    callback clear-log();
+
+    // Capture: key text and modifiers (ctrl, alt, shift, meta).
+    callback captured(string, bool, bool, bool, bool);
+    callback cancel-capture();
+}
+
+component ActionList inherits VerticalLayout {
+    in property <[ActionItem]> items;
+    in property <int> list;
+    in property <string> title;
+    spacing: 6px;
+    HorizontalLayout {
+        Text { text: root.title; color: Theme.text; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+        Dropdown {
+            width: 180px;
+            icon: @image-url("../../assets/icons/plus.svg");
+            display: "Add action";
+            current: -1;
+            choices: CommandsState.action-kinds;
+            selected(i) => { CommandsState.add-action(root.list, i); }
+        }
+    }
+    if root.items.length == 0: Text {
+        text: "No actions yet.";
+        color: Theme.text-faint;
+    }
+    for a[i] in root.items: Rectangle {
+        height: 36px;
+        border-radius: 8px;
+        background: Theme.casing-deep;
+        HorizontalLayout {
+            padding: 4px;
+            padding-left: 10px;
+            spacing: 6px;
+            Text { text: (i + 1) + "."; color: Theme.text-faint; vertical-alignment: center; width: 18px; }
+            Text { text: a.kind; color: Theme.text; vertical-alignment: center; width: 130px; overflow: elide; }
+            if a.has-value && a.mode != 1: Field {
+                text: a.value;
+                placeholder: a.hint;
+                horizontal-stretch: 1;
+                accepted(t) => { CommandsState.set-action-value(root.list, i, t); }
+                edited(t) => { CommandsState.set-action-value(root.list, i, t); }
+            }
+            if a.mode == 1: Dropdown {
+                horizontal-stretch: 1;
+                choices: a.choices;
+                current: a.choice;
+                selected(c) => { CommandsState.pick-action-value(root.list, i, c); }
+            }
+            if a.mode == 2: Key {
+                icon: @image-url("../../assets/icons/folder-open.svg");
+                text: "Browse";
+                tooltip: "Pick the program to start";
+                clicked => { CommandsState.browse-action(root.list, i); }
+            }
+            if a.mode == 0 && a.has-value && a.choices.length > 0: Dropdown {
+                width: 34px;
+                display: "";
+                current: -1;
+                choices: a.choices;
+                selected(c) => { CommandsState.pick-action-value(root.list, i, c); }
+            }
+            if !a.has-value: Rectangle { horizontal-stretch: 1; }
+            IconKey { icon: @image-url("../../assets/icons/chevron-up.svg"); enabled: i > 0; clicked => { CommandsState.move-action(root.list, i, i - 1); } }
+            IconKey { icon: @image-url("../../assets/icons/chevron-down.svg"); enabled: i < root.items.length - 1; clicked => { CommandsState.move-action(root.list, i, i + 1); } }
+            IconKey { icon: @image-url("../../assets/icons/x.svg"); clicked => { CommandsState.remove-action(root.list, i); } }
+        }
+    }
+}
+
+export component CommandsPage inherits Rectangle {
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        // ---- Listening + profiles ----
+        VerticalLayout {
+            width: 250px;
+            spacing: 10px;
+            Panel {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        Header { text: "Listening"; horizontal-stretch: 1; }
+                        Key {
+                            text: CommandsState.listening ? "On" : "Off";
+                            led: true;
+                            checked: CommandsState.listening;
+                            enabled: CommandsState.recognizer-ready;
+                            clicked => { CommandsState.toggle-listening(); }
+                        }
+                    }
+                    if !CommandsState.recognizer-ready && !CommandsState.downloading: Key {
+                        bone: true;
+                        icon: @image-url("../../assets/icons/download.svg");
+                        text: "Get speech recognition";
+                        tooltip: "Downloads the Vosk engine and a small English model (about 60 MB)";
+                        clicked => { CommandsState.download-recognizer(); }
+                    }
+                    if CommandsState.downloading: Meter { height: 8px; level: CommandsState.download-progress; segments: 20; }
+                    Text { text: CommandsState.recognizer-status; color: Theme.text-dim; font-size: Theme.size-small; wrap: word-wrap; }
+                    Dropdown {
+                        label: "Listen";
+                        choices: ["All the time", "While holding a key", "After a wake word"];
+                        current: CommandsState.mode;
+                        selected(i) => { CommandsState.set-mode(i); }
+                    }
+                    if CommandsState.mode == 1: Key {
+                        icon: @image-url("../../assets/icons/keyboard.svg");
+                        text: CommandsState.ptt-hotkey == "" ? "Choose the key to hold" : "Hold " + CommandsState.ptt-hotkey;
+                        clicked => { CommandsState.capture-ptt(); }
+                    }
+                    if CommandsState.mode == 2: Field {
+                        text: CommandsState.wake-word;
+                        placeholder: "Wake word, e.g. computer";
+                        accepted(t) => { CommandsState.set-wake-word(t); }
+                    }
+                    Rectangle {
+                        height: 34px;
+                        border-radius: 8px;
+                        background: Theme.screen;
+                        border-width: 1px;
+                        border-color: Theme.screen-edge;
+                        Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            text: CommandsState.heard == "" ? "heard: nothing yet" : "heard: " + CommandsState.heard;
+                            color: Theme.phosphor;
+                            font-family: Theme.dots;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    if CommandsState.hotkey-backend != "": Text { text: "Hotkeys: " + CommandsState.hotkey-backend; color: Theme.text-faint; font-size: Theme.size-small; wrap: word-wrap; }
+                }
+            }
+            Panel {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        height: Theme.row;
+                        padding-left: 4px;
+                        Header { text: "Profiles"; horizontal-stretch: 1; }
+                        IconKey { icon: @image-url("../../assets/icons/plus.svg"); tooltip: "New profile"; clicked => { CommandsState.new-profile(); } }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: start;
+                            spacing: 2px;
+                            for p[i] in CommandsState.profiles: Rectangle {
+                                height: 32px;
+                                border-radius: 6px;
+                                background: i == CommandsState.profile ? Theme.bone : pta.has-hover ? Theme.panel-raised : transparent;
+                                pta := TouchArea { clicked => { CommandsState.select-profile(i); } }
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 6px;
+                                    spacing: 6px;
+                                    Text {
+                                        text: p.name;
+                                        color: i == CommandsState.profile ? Theme.ink : Theme.text;
+                                        font-weight: i == CommandsState.profile ? 600 : 400;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                    Text { text: p.count; color: i == CommandsState.profile ? Theme.ink.with-alpha(0.6) : Theme.text-faint; vertical-alignment: center; }
+                                    Check { checked: p.enabled; toggled(on) => { CommandsState.toggle-profile(i, on); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // ---- Commands ----
+        Panel {
+            width: 280px;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                HorizontalLayout {
+                    height: Theme.row;
+                    padding-left: 4px;
+                    spacing: 4px;
+                    Header { text: "Commands"; horizontal-stretch: 1; }
+                    if CommandsState.editable: Key { icon: @image-url("../../assets/icons/plus.svg"); text: "New"; compact: true; clicked => { CommandsState.new-command(); } }
+                }
+                if !CommandsState.editable: Text {
+                    text: "These come from your sounds and voices. Change them there.";
+                    color: Theme.text-faint;
+                    font-size: Theme.size-small;
+                    wrap: word-wrap;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 2px;
+                        for c[i] in CommandsState.commands: Rectangle {
+                            height: 46px;
+                            border-radius: 6px;
+                            background: i == CommandsState.command ? Theme.panel-raised : cta.has-hover ? Theme.casing : transparent;
+                            border-width: i == CommandsState.command ? 1px : 0px;
+                            border-color: Theme.line;
+                            cta := TouchArea { clicked => { CommandsState.select-command(i); } }
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text { text: c.name; color: c.enabled ? Theme.text : Theme.text-faint; font-weight: 600; overflow: elide; }
+                                    Text { text: c.phrases == "" ? "no phrase" : "\"" + c.phrases + "\""; color: Theme.text-dim; font-size: Theme.size-small; overflow: elide; }
+                                }
+                                if c.hotkey != "": Rectangle {
+                                    width: hk.preferred-width + 10px;
+                                    height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 5px;
+                                    background: Theme.key;
+                                    hk := Text { text: c.hotkey; color: Theme.text; font-size: 11px; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // ---- Editor + log ----
+        VerticalLayout {
+            spacing: 10px;
+            if CommandsState.command < 0: Panel {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text { text: "Say it, press it, and it happens"; color: Theme.text; font-size: Theme.size-title; font-weight: 600; horizontal-alignment: center; }
+                    Text {
+                        text: "A command has phrases you can say and an optional hotkey.\nEither one runs its actions: play sounds, switch voices, press keys, start programs and more.";
+                        color: Theme.text-dim;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            if CommandsState.command >= 0: Panel {
+                vertical-stretch: 1;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Field { text: CommandsState.cmd-name; font-size: 15px; horizontal-stretch: 1; read-only: !CommandsState.editable; accepted(t) => { CommandsState.set-name(t); } edited(t) => { CommandsState.set-name(t); } }
+                            Key { bone: true; icon: @image-url("../../assets/icons/play.svg"); text: "Test"; tooltip: "Run the actions now"; clicked => { CommandsState.test-command(); } }
+                            if CommandsState.editable: IconKey { icon: @image-url("../../assets/icons/copy.svg"); tooltip: "Duplicate"; clicked => { CommandsState.duplicate-command(); } }
+                            if CommandsState.editable: IconKey { icon: @image-url("../../assets/icons/trash-2.svg"); danger: true; tooltip: "Delete"; clicked => { CommandsState.delete-command(); } }
+                        }
+                        if CommandsState.editable: VerticalLayout {
+                            spacing: 6px;
+                            Text { text: "Say any of these (one per line)"; color: Theme.text; font-weight: 600; }
+                            Rectangle {
+                                height: 84px;
+                                border-radius: 8px;
+                                background: Theme.casing-deep;
+                                border-width: 1px;
+                                border-color: Theme.line;
+                                TextEdit {
+                                    x: 2px;
+                                    y: 2px;
+                                    width: parent.width - 4px;
+                                    height: parent.height - 4px;
+                                    text: CommandsState.cmd-phrases;
+                                    edited(t) => { CommandsState.set-phrases(t); }
+                                }
+                            }
+                            Text {
+                                text: CommandsState.phrase-preview;
+                                color: Theme.text-faint;
+                                font-size: Theme.size-small;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Key {
+                                    icon: @image-url("../../assets/icons/keyboard.svg");
+                                    text: CommandsState.cmd-hotkey == "" ? "Set hotkey" : CommandsState.cmd-hotkey;
+                                    clicked => { CommandsState.capture-hotkey(); }
+                                }
+                                if CommandsState.cmd-hotkey != "": IconKey { icon: @image-url("../../assets/icons/x.svg"); tooltip: "Remove hotkey"; clicked => { CommandsState.clear-hotkey(); } }
+                                Check { text: "Hold: run on press, other actions on release"; checked: CommandsState.cmd-hold; toggled(on) => { CommandsState.set-hold(on); } }
+                            }
+                            Sep {}
+                            ActionList { items: CommandsState.actions; list: 0; title: CommandsState.cmd-hold ? "When pressed" : "Then do"; }
+                            if CommandsState.cmd-hold: ActionList { items: CommandsState.release-actions; list: 1; title: "When released"; }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 120px;
+                border-radius: 10px;
+                background: Theme.screen;
+                border-width: 1px;
+                border-color: Theme.screen-edge;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        Text { text: "Activity"; color: Theme.phosphor-dim; font-family: Theme.dots; horizontal-stretch: 1; }
+                        Text {
+                            text: "clear";
+                            color: lta.has-hover ? Theme.phosphor : Theme.phosphor-dim;
+                            font-family: Theme.dots;
+                            lta := TouchArea { clicked => { CommandsState.clear-log(); } }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: end;
+                            for l in CommandsState.log: Text {
+                                text: l.text;
+                                color: l.kind == 2 ? Theme.rec : l.kind == 1 ? Theme.on : Theme.phosphor;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+}

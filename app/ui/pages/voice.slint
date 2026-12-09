@@ -1,0 +1,553 @@
+// The voice changer page: presets on the left, the module chain on the right.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Key, IconKey, Field, Check, Header, DimLabel, Label, Sep, Panel } from "../widgets/basic.slint";
+import { ParamItem, ValueField, Dropdown } from "../widgets/controls.slint";
+
+export struct PresetItem {
+    name: string,
+    builtin: bool,
+}
+
+export struct EqBandItem {
+    on: bool,
+    // Position in the graph, 0..1 (x: log frequency, y: gain from top).
+    x: float,
+    y: float,
+    color-index: int,
+    // Path commands (0..1000 viewbox) of this band's own response, filled.
+    fill: string,
+}
+
+export struct ModuleItem {
+    title: string,
+    description: string,
+    latency: string,
+    enabled: bool,
+    is-eq: bool,
+    params: [ParamItem],
+    // EQ only:
+    eq-curve: string,
+    eq-zero-y: float,
+    eq-bands: [EqBandItem],
+    eq-selected: int,
+    // Type, freq, gain, Q of the selected band.
+    eq-band-params: [ParamItem],
+    // Output gain and range.
+    eq-footer: [ParamItem],
+    eq-grid-db: string,
+    // No band is on.
+    eq-empty: bool,
+    // Index into Theme.category (spine colour).
+    category: int,
+}
+
+export global VoiceState {
+    in property <[PresetItem]> presets;
+    in property <int> current: 0;
+    // 0 = voice preset, 1 = pre-processing, 2 = post-processing.
+    in property <int> editing: 0;
+    in property <string> chain-name;
+    in property <[ModuleItem]> modules;
+    in property <[string]> module-names;
+    in property <string> scope;
+    in property <bool> ab-on-b;
+    in property <bool> rec-testing;
+    in property <bool> loop-testing;
+    in property <bool> has-test;
+    in property <string> test-status;
+    in property <string> hotkey;
+    // Pixel size of the EQ graphs, so curves are drawn without distortion.
+    in-out property <length> eq-width: 600px;
+    in-out property <length> eq-height: 220px;
+    callback eq-resized();
+
+    callback select-preset(int);
+    callback edit-pre();
+    callback edit-post();
+    callback new-preset();
+    callback duplicate-preset();
+    callback random-preset();
+    callback import-preset();
+    callback export-preset();
+    callback delete-preset();
+    callback rename(string);
+    callback set-param(int, int, float);
+    callback begin-edit();
+    callback end-edit();
+    callback toggle-module(int, bool);
+    callback move-module(int, int);
+    callback remove-module(int);
+    callback add-module(int);
+    callback randomize();
+    callback kill();
+    callback ab-toggle();
+    callback rec-test();
+    callback loop-test();
+    callback set-hotkey();
+    // EQ: module, band, x, y (0..1)
+    callback eq-move(int, int, float, float);
+    callback eq-add(int, float, float);
+    callback eq-remove(int, int);
+    callback eq-select(int, int);
+    // EQ: module, band, scroll delta (Q)
+    callback eq-q(int, int, float);
+    // EQ: module, field (0 type, 1 freq, 2 gain, 3 q), normalized value
+    callback eq-band-param(int, int, float);
+}
+
+component PresetRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <image> icon;
+    callback clicked();
+    height: 30px;
+    border-radius: 6px;
+    background: root.selected ? Theme.bone : ta.has-hover ? Theme.panel-raised : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: 15px;
+            colorize: root.selected ? Theme.ink : Theme.text-dim;
+        }
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.ink : Theme.text;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: Theme.size;
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Frequency/gain grid with the EQ curve and draggable band nodes, drawn like the display.
+component EqGraph inherits Rectangle {
+    in property <ModuleItem> module;
+    in property <int> index;
+    background: Theme.screen;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.screen-edge;
+    clip: true;
+    changed width => {
+        if (VoiceState.eq-width != self.width) {
+            VoiceState.eq-width = self.width;
+            VoiceState.eq-resized();
+        }
+    }
+    changed height => {
+        if (VoiceState.eq-height != self.height) {
+            VoiceState.eq-height = self.height;
+            VoiceState.eq-resized();
+        }
+    }
+    init => {
+        if (VoiceState.eq-width != self.width || VoiceState.eq-height != self.height) {
+            VoiceState.eq-width = self.width;
+            VoiceState.eq-height = self.height;
+            VoiceState.eq-resized();
+        }
+    }
+
+    // Frequency lines at 50, 100, 200, 500, 1k, 2k, 5k, 10k (log position 20..20k).
+    for f[i] in [
+        { x: 0.1, t: "50" }, { x: 0.2, t: "100" }, { x: 0.3, t: "200" }, { x: 0.4326, t: "500" },
+        { x: 0.5333, t: "1k" }, { x: 0.6337, t: "2k" }, { x: 0.7663, t: "5k" }, { x: 0.8667, t: "10k" }
+    ]: Rectangle {
+        x: root.width * f.x;
+        width: 1px;
+        height: root.height;
+        background: Theme.phosphor-ghost;
+        Text {
+            x: 4px;
+            y: root.height - 17px;
+            text: f.t;
+            color: Theme.phosphor-dim;
+            font-family: Theme.dots;
+            font-size: 11px;
+        }
+    }
+    for g[i] in [0.25, 0.5, 0.75]: Rectangle {
+        y: root.height * g;
+        height: 1px;
+        width: root.width;
+        background: g == 0.5 ? Theme.phosphor-dim : Theme.phosphor-ghost;
+    }
+    Text { x: 5px; y: root.height * 0.25 - 15px; text: root.module.eq-grid-db; color: Theme.phosphor-dim; font-family: Theme.dots; font-size: 11px; }
+    Text { x: 5px; y: root.height * 0.75 - 15px; text: "-" + root.module.eq-grid-db.to-float(); color: Theme.phosphor-dim; font-family: Theme.dots; font-size: 11px; }
+
+    for b[i] in root.module.eq-bands: Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: b.fill;
+        fill: b.on ? Theme.bands[b.color-index].with-alpha(0.14) : transparent;
+        stroke: transparent;
+    }
+
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: root.module.eq-curve;
+        stroke: Theme.phosphor;
+        stroke-width: 2px;
+        fill: transparent;
+    }
+
+    if root.module.eq-empty: Text {
+        y: 18px;
+        width: root.width;
+        horizontal-alignment: center;
+        text: "Double-click anywhere to add a band";
+        color: Theme.phosphor-dim;
+    }
+
+    TouchArea {
+        double-clicked => {
+            VoiceState.eq-add(root.index, self.mouse-x / root.width, self.mouse-y / root.height);
+        }
+    }
+
+    for b[i] in root.module.eq-bands: Rectangle {
+        visible: b.on;
+        width: 18px;
+        height: 18px;
+        x: root.width * b.x - self.width / 2;
+        y: root.height * b.y - self.height / 2;
+        border-radius: 9px;
+        background: Theme.bands[b.color-index];
+        border-width: i == root.module.eq-selected ? 2px : 0px;
+        border-color: Theme.text;
+        drop-shadow-blur: i == root.module.eq-selected ? 8px : 0px;
+        drop-shadow-color: Theme.bands[b.color-index];
+        Text {
+            text: i + 1;
+            color: Theme.ink;
+            font-size: 10px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: parent.width;
+            height: parent.height;
+        }
+        TouchArea {
+            mouse-cursor: move;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    VoiceState.eq-select(root.index, i);
+                    VoiceState.begin-edit();
+                }
+                if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                    VoiceState.end-edit();
+                }
+                if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                    VoiceState.eq-remove(root.index, i);
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    VoiceState.eq-move(root.index, i,
+                        clamp((parent.x + self.mouse-x) / root.width, 0, 1),
+                        clamp((parent.y + self.mouse-y) / root.height, 0, 1));
+                }
+            }
+            scroll-event(e) => {
+                VoiceState.eq-q(root.index, i, e.delta-y > 0 ? 1 : -1);
+                return accept;
+            }
+        }
+    }
+}
+
+component ParamGrid inherits Rectangle {
+    in property <[ParamItem]> params;
+    in property <int> module;
+    in property <color> accent;
+    in property <int> columns: 3;
+    property <length> gap: 6px;
+    property <length> col-w: (root.width - (root.columns - 1) * root.gap) / root.columns;
+    height: ceil(root.params.length / root.columns) * (Theme.row + root.gap) - root.gap;
+    for p[i] in root.params: ValueField {
+        x: mod(i, root.columns) * (root.col-w + root.gap);
+        y: floor(i / root.columns) * (Theme.row + root.gap);
+        width: root.col-w;
+        height: Theme.row;
+        param: p;
+        accent: root.accent;
+        changed(v) => { VoiceState.set-param(root.module, i, v); }
+        begin-edit => { VoiceState.begin-edit(); }
+        end-edit => { VoiceState.end-edit(); }
+    }
+}
+
+component ModuleCard inherits Rectangle {
+    in property <ModuleItem> module;
+    in property <int> index;
+    in property <int> count;
+    property <color> accent: Theme.category[root.module.category];
+    background: Theme.panel;
+    border-radius: Theme.r-panel;
+    clip: true;
+    opacity: root.module.enabled ? 1.0 : 0.6;
+
+    // The spine: which family of effect this is.
+    Rectangle {
+        x: 0;
+        width: 5px;
+        height: root.height;
+        background: root.module.enabled ? root.accent : Theme.line;
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        padding-left: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            height: Theme.row;
+            Check {
+                checked: root.module.enabled;
+                toggled(on) => { VoiceState.toggle-module(root.index, on); }
+            }
+            Text {
+                text: root.module.title;
+                horizontal-stretch: 0;
+                color: Theme.text;
+                vertical-alignment: center;
+                font-size: Theme.size-title;
+                font-weight: 600;
+            }
+            Text {
+                text: root.module.description;
+                color: Theme.text-faint;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                font-size: Theme.size;
+            }
+            if root.module.latency != "": Rectangle {
+                width: lat.preferred-width + 12px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 10px;
+                background: Theme.casing-deep;
+                lat := Text { text: root.module.latency; color: Theme.text-dim; font-size: Theme.size-small; }
+            }
+            IconKey {
+                icon: @image-url("../../assets/icons/chevron-up.svg");
+                tooltip: "Move up";
+                enabled: root.index > 0;
+                clicked => { VoiceState.move-module(root.index, root.index - 1); }
+            }
+            IconKey {
+                icon: @image-url("../../assets/icons/chevron-down.svg");
+                tooltip: "Move down";
+                enabled: root.index < root.count - 1;
+                clicked => { VoiceState.move-module(root.index, root.index + 1); }
+            }
+            IconKey {
+                icon: @image-url("../../assets/icons/x.svg");
+                tooltip: "Remove";
+                clicked => { VoiceState.remove-module(root.index); }
+            }
+        }
+        if !root.module.is-eq: ParamGrid {
+            params: root.module.params;
+            module: root.index;
+            accent: root.accent;
+        }
+        if root.module.is-eq: VerticalLayout {
+            spacing: 6px;
+            EqGraph {
+                height: 220px;
+                module: root.module;
+                index: root.index;
+            }
+            if root.module.eq-selected >= 0: HorizontalLayout {
+                spacing: 6px;
+                for p[i] in root.module.eq-band-params: ValueField {
+                    param: p;
+                    accent: Theme.bands[root.module.eq-selected];
+                    changed(v) => { VoiceState.eq-band-param(root.index, i, v); }
+                    begin-edit => { VoiceState.begin-edit(); }
+                    end-edit => { VoiceState.end-edit(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                for p[i] in root.module.eq-footer: ValueField {
+                    param: p;
+                    accent: root.accent;
+                    // The footer holds the EQ's last two parameters (output, range).
+                    changed(v) => { VoiceState.set-param(root.index, 40 + i, v); }
+                    begin-edit => { VoiceState.begin-edit(); }
+                    end-edit => { VoiceState.end-edit(); }
+                }
+            }
+        }
+    }
+}
+
+export component VoicePage inherits Rectangle {
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        // ---- Voices ----
+        Panel {
+            width: 220px;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                HorizontalLayout {
+                    height: Theme.row;
+                    padding-left: 4px;
+                    Header { text: "Voices"; horizontal-stretch: 1; }
+                    Key { icon: @image-url("../../assets/icons/plus.svg"); text: "New"; compact: true; tooltip: "New empty voice"; clicked => { VoiceState.new-preset(); } }
+                }
+                PresetRow {
+                    text: "Before every voice";
+                    icon: @image-url("../../assets/icons/sliders-horizontal.svg");
+                    selected: VoiceState.editing == 1;
+                    clicked => { VoiceState.edit-pre(); }
+                }
+                Sep {}
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 1px;
+                        for p[i] in VoiceState.presets: PresetRow {
+                            text: p.name;
+                            selected: VoiceState.editing == 0 && i == VoiceState.current;
+                            clicked => { VoiceState.select-preset(i); }
+                        }
+                    }
+                }
+                Sep {}
+                PresetRow {
+                    text: "After every voice";
+                    icon: @image-url("../../assets/icons/sliders-horizontal.svg");
+                    selected: VoiceState.editing == 2;
+                    clicked => { VoiceState.edit-post(); }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: center;
+                    IconKey { icon: @image-url("../../assets/icons/copy.svg"); tooltip: "Duplicate"; clicked => { VoiceState.duplicate-preset(); } }
+                    IconKey { icon: @image-url("../../assets/icons/shuffle.svg"); tooltip: "Surprise me: a random new voice"; clicked => { VoiceState.random-preset(); } }
+                    IconKey { icon: @image-url("../../assets/icons/download.svg"); tooltip: "Import voices"; clicked => { VoiceState.import-preset(); } }
+                    IconKey { icon: @image-url("../../assets/icons/upload.svg"); tooltip: "Export this voice"; clicked => { VoiceState.export-preset(); } }
+                    IconKey { icon: @image-url("../../assets/icons/trash-2.svg"); tooltip: "Delete this voice"; danger: true; clicked => { VoiceState.delete-preset(); } }
+                }
+            }
+        }
+        // ---- Chain ----
+        VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 6px;
+                height: 34px;
+                Field {
+                    text: VoiceState.chain-name;
+                    read-only: VoiceState.editing != 0;
+                    font-size: 17px;
+                    horizontal-stretch: 1;
+                    accepted(t) => { VoiceState.rename(t); }
+                }
+                Key {
+                    icon: @image-url("../../assets/icons/keyboard.svg");
+                    text: VoiceState.hotkey == "" ? "Hotkey" : VoiceState.hotkey;
+                    tooltip: "A key that switches to this voice";
+                    enabled: VoiceState.editing == 0;
+                    clicked => { VoiceState.set-hotkey(); }
+                }
+                Key {
+                    text: VoiceState.ab-on-b ? "Comparing B" : "Compare A/B";
+                    tooltip: "Make a copy to tweak, then flip between the two";
+                    checked: VoiceState.ab-on-b;
+                    clicked => { VoiceState.ab-toggle(); }
+                }
+                Key {
+                    text: VoiceState.rec-testing ? "Stop" : "Record test";
+                    tooltip: "Record up to 10 seconds of your mic to try voices on";
+                    led: true;
+                    checked: VoiceState.rec-testing;
+                    clicked => { VoiceState.rec-test(); }
+                }
+                Key {
+                    text: "Play test";
+                    tooltip: "Loop the recording through this voice, only to you";
+                    led: true;
+                    enabled: VoiceState.has-test;
+                    checked: VoiceState.loop-testing;
+                    clicked => { VoiceState.loop-test(); }
+                }
+            }
+            if VoiceState.test-status != "": Text {
+                text: VoiceState.test-status;
+                color: Theme.rec;
+                font-size: Theme.size-small;
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    for m[i] in VoiceState.modules: ModuleCard {
+                        module: m;
+                        index: i;
+                        count: VoiceState.modules.length;
+                    }
+                    if VoiceState.modules.length == 0: Rectangle {
+                        height: 120px;
+                        border-radius: Theme.r-panel;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        Text {
+                            text: VoiceState.editing == 0
+                                ? "No effects yet, so this voice is your clean mic.\nAdd one below to start shaping it."
+                                : "Nothing here yet. Effects added here apply to every voice.";
+                            color: Theme.text-dim;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                height: Theme.row;
+                Dropdown {
+                    width: 200px;
+                    icon: @image-url("../../assets/icons/plus.svg");
+                    display: "Add effect";
+                    current: -1;
+                    choices: VoiceState.module-names;
+                    selected(i) => { VoiceState.add-module(i); }
+                }
+                Key {
+                    icon: @image-url("../../assets/icons/shuffle.svg");
+                    text: "Randomize";
+                    tooltip: "Shake up the settings of these effects";
+                    clicked => { VoiceState.randomize(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Key {
+                    icon: @image-url("../../assets/icons/zap.svg");
+                    text: "Panic";
+                    danger: true;
+                    tooltip: "Mute your mic, stop all sounds and clear effect tails";
+                    clicked => { VoiceState.kill(); }
+                }
+            }
+        }
+    }
+}

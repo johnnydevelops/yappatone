@@ -1,0 +1,19 @@
+[package]
+name = "yappatone-script"
+description = "Luau scripting for Yappatone: effect modules and automation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+yappatone-core = { path = "../core" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+log = "0.4"
+mlua = { version = "0.12", features = ["luau", "vendored", "send"] }
+parking_lot = "0.13"
+crossbeam-channel = "0.5"
+
+[dev-dependencies]
+tempfile = "3"

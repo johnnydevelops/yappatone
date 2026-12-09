@@ -1,0 +1,29 @@
+[package]
+name = "yappatone-commands"
+description = "Voice commands, global hotkeys and input injection for Yappatone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+crossbeam-channel = "0.5"
+libloading = "0.9"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+enigo = "0.6"
+global-hotkey = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tempfile = "3"
