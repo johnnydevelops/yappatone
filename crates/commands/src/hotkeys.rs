@@ -51,6 +51,16 @@ pub trait HotkeyBackend {
     fn open_settings(&mut self) -> bool {
         false
     }
+    /// Start recording the next key press from the keyboard itself, which tells keypad keys
+    /// apart from the number row. False if this backend can't. Hotkeys don't fire meanwhile.
+    fn begin_capture(&mut self) -> bool {
+        false
+    }
+    /// The key recorded since [`begin_capture`](Self::begin_capture), once there is one.
+    fn take_captured(&mut self) -> Option<Hotkey> {
+        None
+    }
+    fn end_capture(&mut self) {}
 }
 
 /// The keypad key held down right now ("Numpad0"…), if any. UI toolkits report Keypad 0 as a
@@ -103,12 +113,14 @@ pub fn auto_backend() -> anyhow::Result<(Box<dyn HotkeyBackend>, Receiver<Hotkey
     #[cfg(target_os = "linux")]
     {
         let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland");
+        // Reading the keyboards directly is the most dependable: it tells keypad keys apart,
+        // reports releases, and needs no desktop dialog. It needs the `input` group.
+        match linux::EvdevBackend::new(tx.clone()) {
+            Ok(b) => return Ok((Box::new(b), rx)),
+            Err(e) => log::info!("input devices unavailable ({e:#})"),
+        }
         if wayland {
-            match linux::PortalBackend::new(tx.clone()) {
-                Ok(b) => return Ok((Box::new(b), rx)),
-                Err(e) => log::info!("desktop portal shortcuts unavailable ({e:#}); trying input devices"),
-            }
-            let b = linux::EvdevBackend::new(tx)?;
+            let b = linux::PortalBackend::new(tx)?;
             return Ok((Box::new(b), rx));
         }
     }
@@ -271,6 +283,14 @@ mod linux {
     #[derive(Default)]
     struct Shared {
         combos: Vec<(u32, Modifiers, KeyCode)>,
+        /// Recording the next key press for the "set key" dialog.
+        capturing: bool,
+        captured: Option<Hotkey>,
+    }
+
+    /// The W3C code name of a Linux input key code, if it's a key we can bind.
+    fn code_for(key: KeyCode) -> Option<&'static str> {
+        crate::keys::KEYS.iter().map(|k| k.code).find(|c| evdev_key(c) == Some(key))
     }
 
     /// Reads keyboards from `/dev/input` on background threads.
@@ -342,6 +362,27 @@ mod linux {
                 }
                 if down {
                     let ids: Vec<u32> = match shared.lock() {
+                        Ok(mut s) if s.capturing => {
+                            // Escape and Backspace are left to the dialog (cancel, clear).
+                            // Modifiers alone aren't a key: wait for the key they go with.
+                            let skip = matches!(
+                                key,
+                                KeyCode::KEY_ESC
+                                    | KeyCode::KEY_BACKSPACE
+                                    | KeyCode::KEY_LEFTCTRL
+                                    | KeyCode::KEY_RIGHTCTRL
+                                    | KeyCode::KEY_LEFTALT
+                                    | KeyCode::KEY_RIGHTALT
+                                    | KeyCode::KEY_LEFTSHIFT
+                                    | KeyCode::KEY_RIGHTSHIFT
+                                    | KeyCode::KEY_LEFTMETA
+                                    | KeyCode::KEY_RIGHTMETA
+                            );
+                            if !skip && s.captured.is_none() && let Some(code) = code_for(key) {
+                                s.captured = Some(Hotkey::new(mods, code));
+                            }
+                            Vec::new()
+                        }
                         Ok(s) => s.combos.iter().filter(|(_, m, k)| *k == key && *m == mods).map(|(id, _, _)| *id).collect(),
                         Err(_) => return,
                     };
@@ -379,6 +420,28 @@ mod linux {
 
         fn reports_release(&self) -> bool {
             true
+        }
+
+        fn begin_capture(&mut self) -> bool {
+            match self.shared.lock() {
+                Ok(mut s) => {
+                    s.capturing = true;
+                    s.captured = None;
+                    true
+                }
+                Err(_) => false,
+            }
+        }
+
+        fn take_captured(&mut self) -> Option<Hotkey> {
+            self.shared.lock().ok()?.captured.take()
+        }
+
+        fn end_capture(&mut self) {
+            if let Ok(mut s) = self.shared.lock() {
+                s.capturing = false;
+                s.captured = None;
+            }
         }
     }
 
@@ -656,6 +719,42 @@ mod linux {
             assert_eq!(portal_trigger(&hk).unwrap(), "CTRL+SHIFT+a");
             let hk: Hotkey = "super+F5".parse().unwrap();
             assert_eq!(portal_trigger(&hk).unwrap(), "LOGO+F5");
+        }
+
+        #[test]
+        fn keypad_and_number_row_are_different_keys() {
+            assert_eq!(code_for(KeyCode::KEY_KP0), Some("Numpad0"));
+            assert_eq!(code_for(KeyCode::KEY_0), Some("Digit0"));
+            assert_eq!(code_for(KeyCode::KEY_KPENTER), Some("NumpadEnter"));
+        }
+
+        /// Records a key press from a virtual keyboard (needs the input group and /dev/uinput).
+        #[test]
+        #[ignore]
+        fn evdev_records_a_key() {
+            use evdev::uinput::VirtualDevice;
+            use evdev::{AttributeSet, KeyEvent};
+            let mut keys = AttributeSet::<KeyCode>::new();
+            for k in [KeyCode::KEY_A, KeyCode::KEY_ENTER, KeyCode::KEY_F24] {
+                keys.insert(k);
+            }
+            let mut dev = VirtualDevice::builder().unwrap().name("Yappatone test keyboard").with_keys(&keys).unwrap().build().unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            let (tx, _rx) = crossbeam_channel::unbounded();
+            let mut b = EvdevBackend::new(tx).unwrap();
+            assert!(b.begin_capture());
+            std::thread::sleep(Duration::from_millis(100));
+            dev.emit(&[KeyEvent::new(KeyCode::KEY_F24, 1).into()]).unwrap();
+            dev.emit(&[KeyEvent::new(KeyCode::KEY_F24, 0).into()]).unwrap();
+            let mut got = None;
+            for _ in 0..50 {
+                got = b.take_captured();
+                if got.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(got.map(|h| h.key), Some("F24".to_string()));
         }
 
         /// Opens the keyboards (needs the input group) without registering anything.

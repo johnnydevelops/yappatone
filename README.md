@@ -88,7 +88,7 @@ More detail: [docs/tts.md](docs/tts.md).
 
 **My voice is delayed or crackles.** In **Setup**, try a different buffer size. Smaller means less delay, larger means fewer crackles. The pitch effect adds about 20 ms, or about 10 ms with its "Classic" character.
 
-**Hotkeys don't work on Linux (Wayland).** Yappatone asks your desktop for global shortcuts, and KDE and GNOME 48+ show a dialog to approve them. On other desktops it reads the keyboard directly, which needs your user in the `input` group: `sudo usermod -aG input $USER`, then log out and back in.
+**Hotkeys don't work on Linux, or Keypad 0 acts like 0.** Add yourself to the `input` group: `sudo usermod -aG input $USER`, then log out and back in. Yappatone then reads your keyboards directly, which works on every desktop and tells keypad keys apart. Without it, Wayland desktops have to approve each key: KDE and GNOME 48+ show a dialog, and other desktops can't do global hotkeys.
 
 **Commands can't press keys on Wayland.** Pressing keys there needs access to `/dev/uinput`. See [docs/voice-commands.md](docs/voice-commands.md#pressing-keys-on-wayland) for the one-line fix.
 

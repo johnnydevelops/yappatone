@@ -78,6 +78,8 @@ pub struct Cmds {
     pub backend_name: String,
     /// Last seen counter of the desktop's "registered without a key" list.
     unassigned_seen: u64,
+    /// The "set key" dialog is reading the key from the keyboard itself.
+    physical_capture: bool,
     runner: Runner,
     listener: Option<Arc<Listener>>,
     /// Shared with the mic forwarding thread.
@@ -103,6 +105,7 @@ impl Cmds {
             bindings: Vec::new(),
             backend_name: "not started".into(),
             unassigned_seen: 0,
+            physical_capture: false,
             runner: Runner::new(),
             listener: None,
             listener_slot: Arc::new(Mutex::new(None)),
@@ -308,8 +311,12 @@ impl App {
         };
         match backend {
             Ok((backend, rx)) => {
-                // Only worth showing when hotkeys don't work.
+                // Only worth showing when hotkeys don't work as well as they could.
                 self.cmds.backend_name.clear();
+                if cfg!(target_os = "linux") && backend.name() != "Input devices" {
+                    self.cmds.backend_name =
+                        "Tip: add yourself to the input group for keys that work on every desktop and tell keypad keys apart. See the README.".into();
+                }
                 self.cmds.hotkeys = Some(backend);
                 self.cmds.hotkey_rx = Some(rx);
             }
@@ -724,7 +731,21 @@ impl App {
         }
     }
 
+    fn end_physical_capture(&mut self) {
+        if std::mem::take(&mut self.cmds.physical_capture)
+            && let Some(b) = self.cmds.hotkeys.as_mut()
+        {
+            b.end_capture();
+        }
+    }
+
     pub(crate) fn commands_tick(&mut self) {
+        // A key recorded from the keyboard for the "set key" dialog.
+        if self.cmds.physical_capture
+            && let Some(hk) = self.cmds.hotkeys.as_mut().and_then(|b| b.take_captured())
+        {
+            self.finish_capture(Some(hk));
+        }
         // Shortcuts the desktop registered without a key.
         if let Some(b) = self.cmds.hotkeys.as_ref() {
             let (n, missing) = b.unassigned();
@@ -812,6 +833,8 @@ impl App {
         };
         let Some(what) = what else { return };
         self.cmds.capture = Some(target);
+        // Read the key from the keyboard itself when we can (tells Keypad 0 from 0).
+        self.cmds.physical_capture = self.cmds.hotkeys.as_mut().is_some_and(|b| b.begin_capture());
         let ui = self.ui();
         let s = ui.global::<CommandsState>();
         s.set_capture_for(what.into());
@@ -820,6 +843,7 @@ impl App {
 
     fn finish_capture(&mut self, hk: Option<Hotkey>) {
         let Some(target) = self.cmds.capture.take() else { return };
+        self.end_physical_capture();
         self.ui().global::<CommandsState>().set_capturing(false);
         let label = hk.as_ref().map(|h| h.to_string());
         match target {
@@ -1243,6 +1267,10 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
             a.finish_capture(None);
             return;
         }
+        // The keyboard itself reports the key (see commands_tick).
+        if a.cmds.physical_capture {
+            return;
+        }
         let Some(info) = key_from_slint(&text) else { return };
         // Keypad keys arrive as their plain characters: check which physical key it was.
         let info = yappatone_commands::hotkeys::held_keypad_key().and_then(keys::lookup).unwrap_or(info);
@@ -1251,6 +1279,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
     });
     on!(s, on_cancel_capture, app, |a| {
         a.cmds.capture = None;
+        a.end_physical_capture();
         a.ui().global::<CommandsState>().set_capturing(false);
     });
 }
