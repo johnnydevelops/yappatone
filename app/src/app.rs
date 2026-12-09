@@ -671,9 +671,9 @@ impl App {
         }
         if page == 3 {
             let channels = ui.global::<MixerState>().get_channels();
-            for i in 0..channels.row_count() {
+            for (i, level) in self.meters.iter().enumerate().take(channels.row_count()) {
                 if let Some(mut c) = channels.row_data(i) {
-                    c.level = self.meters[i];
+                    c.level = *level;
                     channels.set_row_data(i, c);
                 }
             }

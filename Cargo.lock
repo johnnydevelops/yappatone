@@ -7355,7 +7355,6 @@ dependencies = [
  "log",
  "nnnoiseless",
  "parking_lot 0.13.0",
- "rand",
  "realfft",
  "rtrb",
  "rubato",
