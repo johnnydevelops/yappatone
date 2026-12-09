@@ -77,7 +77,7 @@ More detail: [docs/tts.md](docs/tts.md).
 
 ## Troubleshooting
 
-**Others can't hear me.** Check that they picked *Yappatone Virtual Mic* (Linux) or *CABLE Output* (Windows) as the microphone, and that *Mic* is lit in Yappatone's top bar. *Mic* off mutes your voice everywhere, your own headphones included; *Private mode* keeps the virtual mic silent while you still hear yourself.
+**Others can't hear me.** Check that you picked *Yappatone Virtual Mic* (Linux) or *CABLE Output* (Windows) as your microphone in Discord, OBS or your game, and that *Mic* is lit in Yappatone's top bar. *Mic* off mutes your voice everywhere, your own headphones included; *Private mode* keeps the virtual mic silent while you still hear yourself.
 
 **My voice is delayed or crackles.** In **Setup**, try a different buffer size. Smaller means less delay; larger means fewer crackles. The pitch effect adds about 20 ms; its "Classic" character adds about half that.
 
