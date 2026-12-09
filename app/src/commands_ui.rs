@@ -1244,6 +1244,8 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
             return;
         }
         let Some(info) = key_from_slint(&text) else { return };
+        // Keypad keys arrive as their plain characters: check which physical key it was.
+        let info = yappatone_commands::hotkeys::held_keypad_key().and_then(keys::lookup).unwrap_or(info);
         let hk = Hotkey::new(Modifiers { ctrl, alt, shift, meta }, info.code);
         a.finish_capture(Some(hk));
     });

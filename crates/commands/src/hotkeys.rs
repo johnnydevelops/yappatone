@@ -53,6 +53,50 @@ pub trait HotkeyBackend {
     }
 }
 
+/// The keypad key held down right now ("Numpad0"…), if any. UI toolkits report Keypad 0 as a
+/// plain "0", so hotkey capture asks the system which physical key it was.
+pub fn held_keypad_key() -> Option<&'static str> {
+    #[allow(unused_mut)]
+    let mut pad = crate::keys::KEYS.iter().map(|k| k.code).filter(|c| c.starts_with("Numpad"));
+    #[cfg(target_os = "linux")]
+    {
+        let codes: Vec<(&'static str, evdev::KeyCode)> = pad.filter_map(|c| Some((c, linux::evdev_key(c)?))).collect();
+        for (_, dev) in evdev::enumerate() {
+            if dev.name() == Some(linux::VIRTUAL_DEVICE_NAME) {
+                continue;
+            }
+            let Ok(state) = dev.get_key_state() else { continue };
+            if let Some((code, _)) = codes.iter().find(|(_, k)| state.contains(*k)) {
+                return Some(code);
+            }
+        }
+        None
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetAsyncKeyState(vkey: i32) -> i16;
+        }
+        // Windows virtual-key codes of the keypad keys (Keypad Enter shares Enter's code).
+        let vk = |code: &str| -> Option<i32> {
+            Some(match code {
+                "Numpad0" => 0x60, "Numpad1" => 0x61, "Numpad2" => 0x62, "Numpad3" => 0x63, "Numpad4" => 0x64,
+                "Numpad5" => 0x65, "Numpad6" => 0x66, "Numpad7" => 0x67, "Numpad8" => 0x68, "Numpad9" => 0x69,
+                "NumpadMultiply" => 0x6A, "NumpadAdd" => 0x6B, "NumpadSubtract" => 0x6D, "NumpadDecimal" => 0x6E,
+                "NumpadDivide" => 0x6F,
+                _ => return None,
+            })
+        };
+        // SAFETY: GetAsyncKeyState only reads the keyboard state.
+        pad.find(|c| vk(c).is_some_and(|v| unsafe { GetAsyncKeyState(v) } < 0))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        pad.next().filter(|_| false)
+    }
+}
+
 /// Pick the best backend for this system. Must be called on the main thread.
 pub fn auto_backend() -> anyhow::Result<(Box<dyn HotkeyBackend>, Receiver<HotkeyEvent>)> {
     let (tx, rx) = unbounded();
