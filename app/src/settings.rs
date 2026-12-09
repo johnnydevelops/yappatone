@@ -96,8 +96,14 @@ pub struct Settings {
     pub page: i32,
     /// Soundboard view: 0 small pads, 1 pads, 2 large pads, 3 list.
     pub pad_size: i32,
-    /// Soundboard order: 0 date added, 1 newest first, 2 name, 3 length, 4 colour.
-    pub sound_sort: i32,
+    /// Soundboard order: 0 date added, 1 name, 2 length, 3 colour.
+    pub sort_by: i32,
+    /// Soundboard order reversed (newest, Z to A, longest first…).
+    pub sort_desc: bool,
+    /// The single sort setting of 0.1.0 (0 date, 1 newest, 2 name, 3 length, 4 colour).
+    /// Read once and turned into `sort_by` and `sort_desc`.
+    #[serde(skip_serializing)]
+    sound_sort: Option<i32>,
     /// Closing the window keeps Yappatone running in the tray.
     pub close_to_tray: bool,
     /// The soundboard tab that was open.
@@ -171,7 +177,9 @@ impl Default for Settings {
             tts: TtsConfig::default(),
             page: 0,
             pad_size: 1,
-            sound_sort: 0,
+            sort_by: 0,
+            sort_desc: false,
+            sound_sort: None,
             close_to_tray: true,
             sound_tab: String::new(),
             online_provider: 0,
@@ -195,6 +203,13 @@ impl Settings {
                 Ok(mut settings) => {
                     // Everything comes back as it was, except a panic mute.
                     settings.flags.killed = false;
+                    if let Some(old) = settings.sound_sort.take() {
+                        (settings.sort_by, settings.sort_desc) = match old {
+                            1 => (0, true),
+                            2..=4 => (old - 1, false),
+                            _ => (0, false),
+                        };
+                    }
                     settings
                 }
                 Err(e) => {

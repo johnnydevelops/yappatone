@@ -35,6 +35,7 @@ export global SoundState {
     in property <int> size: 1;
     // See the Sort menu.
     in property <int> sort: 0;
+    in property <bool> sort-desc: false;
     in property <int> selected-count;
     in property <bool> to-mic: true;
     in property <bool> online: false;
@@ -647,9 +648,11 @@ export component SoundboardPage inherits Rectangle {
                     width: Theme.row;
                     icon-only: true;
                     tooltip: "Sort";
-                    icon: @image-url("../../assets/icons/arrow-down-wide-narrow.svg");
-                    choices: ["Date added", "Newest first", "Name", "Length", "Colour"];
+                    icon: SoundState.sort-desc ? @image-url("../../assets/icons/arrow-down-wide-narrow.svg") : @image-url("../../assets/icons/arrow-up-narrow-wide.svg");
+                    choices: ["Date added", "Name", "Length", "Colour", "-", "Ascending", "Descending"];
+                    dividers: 1;
                     current: SoundState.sort;
+                    current2: SoundState.sort-desc ? 6 : 5;
                     selected(i) => { SoundState.set-sort(i); }
                 }
                 Key { icon: @image-url("../../assets/icons/folder-input.svg"); text: "Add folder"; tooltip: "A tab that follows a folder"; clicked => { SoundState.add-folder(); } }

@@ -168,16 +168,25 @@ impl App {
         let q = self.board.search.to_lowercase();
         let mut shown: Vec<&SoundEntry> =
             lib.sounds.iter().filter(|e| if q.is_empty() { e.tab == tab } else { e.name.to_lowercase().contains(&q) }).collect();
-        // Stable sorts: ties keep the library's order.
-        match self.settings.sound_sort {
-            1 => {
-                shown.reverse();
-                shown.sort_by_key(|e| std::cmp::Reverse(e.added));
-            }
-            2 => shown.sort_by_key(|e| e.name.to_lowercase()),
-            3 => shown.sort_by(|a, b| a.duration.total_cmp(&b.duration)),
-            4 => shown.sort_by_key(|e| e.color),
-            _ => shown.sort_by_key(|e| e.added),
+        // Ties go by the order sounds were added, then by name, so the order is always the
+        // same. Descending reverses the whole order.
+        let order: std::collections::HashMap<&str, usize> = lib.sounds.iter().enumerate().map(|(i, e)| (e.id.as_str(), i)).collect();
+        // A synced folder's file was "added" when it landed in the folder.
+        let date = |e: &SoundEntry| e.stamp.filter(|_| e.external.is_some()).map(|(_, t)| t).unwrap_or(e.added);
+        let then = |a: &SoundEntry, b: &SoundEntry| {
+            (date(a), order.get(a.id.as_str())).cmp(&(date(b), order.get(b.id.as_str())))
+        };
+        shown.sort_by(|a, b| {
+            let primary = match self.settings.sort_by {
+                1 => natural_cmp(&a.name, &b.name),
+                2 => a.duration.total_cmp(&b.duration),
+                3 => a.color.cmp(&b.color),
+                _ => std::cmp::Ordering::Equal,
+            };
+            primary.then_with(|| then(a, b)).then_with(|| natural_cmp(&a.name, &b.name))
+        });
+        if self.settings.sort_desc {
+            shown.reverse();
         }
         self.board.visible = shown.iter().map(|e| e.id.clone()).collect();
         let size = self.settings.pad_size.clamp(0, 3) as usize;
@@ -206,7 +215,8 @@ impl App {
         s.set_tab_folder(lib.folder_of_tab(&tab).map(|f| f.path.display().to_string()).unwrap_or_default().into());
         s.set_tab(self.board.tab as i32);
         s.set_size(size as i32);
-        s.set_sort(self.settings.sound_sort);
+        s.set_sort(self.settings.sort_by);
+        s.set_sort_desc(self.settings.sort_desc);
         s.set_to_mic(self.settings.sounds_to_mic);
         s.set_online(self.board.online);
         s.set_provider(self.board.provider as i32);
@@ -892,8 +902,14 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         a.settings_dirty = true;
         a.refresh_board();
     });
+    // 0–3: what to sort by. 5 and 6: ascending, descending (4 is the menu's divider).
     on!(s, on_set_sort, app, |a, i| {
-        a.settings.sound_sort = i;
+        match i {
+            0..=3 => a.settings.sort_by = i,
+            5 => a.settings.sort_desc = false,
+            6 => a.settings.sort_desc = true,
+            _ => return,
+        }
         a.settings_dirty = true;
         a.refresh_board();
     });
@@ -1209,4 +1225,55 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
     on!(s, on_online_search, app, |a, q| a.online_search(q.to_string()));
     on!(s, on_online_preview, app, |a, i| a.online_fetch(i as usize, false));
     on!(s, on_online_add, app, |a, i| a.online_fetch(i as usize, true));
+}
+
+/// Compare names the way people expect: case-insensitive, with numbers by value ("Clip 2"
+/// before "Clip 10").
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let mut na = String::new();
+                while let Some(c) = a.peek().copied().filter(char::is_ascii_digit) {
+                    na.push(c);
+                    a.next();
+                }
+                let mut nb = String::new();
+                while let Some(c) = b.peek().copied().filter(char::is_ascii_digit) {
+                    nb.push(c);
+                    b.next();
+                }
+                let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
+                let o = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
+                if o != Ordering::Equal {
+                    return o;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let o = x.to_lowercase().cmp(y.to_lowercase());
+                if o != Ordering::Equal {
+                    return o;
+                }
+                a.next();
+                b.next();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::natural_cmp;
+
+    #[test]
+    fn names_sort_naturally() {
+        let mut v = vec!["clip 10", "Clip 2", "airhorn", "Bruh", "clip 1"];
+        v.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(v, ["airhorn", "Bruh", "clip 1", "Clip 2", "clip 10"]);
+    }
 }

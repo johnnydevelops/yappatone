@@ -26,6 +26,11 @@ export struct ParamItem {
 export component Dropdown inherits Rectangle {
     in property <[string]> choices;
     in property <int> current: 0;
+    // A second marked choice, e.g. the direction in a sort menu. -1 for none.
+    in property <int> current2: -1;
+    // Choices that are "-" draw as dividers. Give their count, for the menu's height.
+    in property <int> dividers: 0;
+    property <length> menu-height: (root.choices.length - root.dividers) * 26px + root.dividers * 9px + 8px;
     in property <string> label;
     in property <image> icon;
     in property <bool> flat: false;
@@ -101,7 +106,7 @@ export component Dropdown inherits Rectangle {
         y: root.height + 2px;
         width: max(root.width, 180px);
         // Sized from the item count (26px rows + 8px padding), scrolling past 360px.
-        height: min(root.choices.length * 26px + 8px, 360px);
+        height: min(root.menu-height, 360px);
         Rectangle {
             width: parent.width;
             height: parent.height;
@@ -115,15 +120,21 @@ export component Dropdown inherits Rectangle {
             Flickable {
                 width: parent.width;
                 height: parent.height;
-                content-height: root.choices.length * 26px + 8px;
+                content-height: root.menu-height;
                 list := VerticalLayout {
                 width: parent.width;
                 padding: 4px;
                 for c[i] in root.choices: Rectangle {
-                    height: 26px;
+                    height: c == "-" ? 9px : 26px;
                     border-radius: 5px;
-                    background: ita.has-hover ? Theme.key-hover : transparent;
-                    HorizontalLayout {
+                    background: ita.has-hover && c != "-" ? Theme.key-hover : transparent;
+                    if c == "-": Rectangle {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                    if c != "-": HorizontalLayout {
                         padding-left: 8px;
                         spacing: 8px;
                         Rectangle {
@@ -131,7 +142,7 @@ export component Dropdown inherits Rectangle {
                             height: 6px;
                             y: (parent.height - self.height) / 2;
                             border-radius: 3px;
-                            background: i == root.current ? Theme.on : transparent;
+                            background: i == root.current || i == root.current2 ? Theme.on : transparent;
                         }
                         Text {
                             text: c;
@@ -141,6 +152,7 @@ export component Dropdown inherits Rectangle {
                         }
                     }
                     ita := TouchArea {
+                        enabled: c != "-";
                         clicked => { root.selected(i); }
                     }
                 }
