@@ -91,8 +91,10 @@ pub struct Settings {
     pub levels: Levels,
     pub tts: TtsConfig,
     pub page: i32,
-    /// Soundboard pad size: 0 small, 1 medium, 2 large.
+    /// Soundboard view: 0 small pads, 1 pads, 2 large pads, 3 list.
     pub pad_size: i32,
+    /// Soundboard order: 0 date added, 1 newest first, 2 name, 3 length, 4 colour.
+    pub sound_sort: i32,
     /// Closing the window keeps Yappatone running in the tray.
     pub close_to_tray: bool,
     /// The soundboard tab that was open.
@@ -166,6 +168,7 @@ impl Default for Settings {
             tts: TtsConfig::default(),
             page: 0,
             pad_size: 1,
+            sound_sort: 0,
             close_to_tray: true,
             sound_tab: String::new(),
             online_provider: 0,

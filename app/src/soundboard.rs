@@ -22,8 +22,9 @@ use crate::*;
 const PREVIEW_SALT: u64 = 0x5eed;
 const EDITOR_KEY: u64 = 0xED17;
 const ONLINE_KEY: u64 = 0x0411;
-/// Pad sizes (must match soundboard.slint): width, height.
-const PAD_SIZES: [(f32, f32); 3] = [(124.0, 64.0), (164.0, 86.0), (214.0, 112.0)];
+/// Pad sizes (must match soundboard.slint): width, height. The last one gives the list
+/// view's 160×20 waveform.
+const PAD_SIZES: [(f32, f32); 4] = [(124.0, 64.0), (164.0, 86.0), (214.0, 112.0), (176.0, 20.0 / 0.42)];
 const EDITOR_WAVE: (f32, f32) = (832.0, 180.0);
 const EDITOR_POINTS: usize = 700;
 const INSPECTOR_WAVE: (f32, f32) = (284.0, 64.0);
@@ -165,13 +166,21 @@ impl App {
             self.settings_dirty = true;
         }
         let q = self.board.search.to_lowercase();
-        self.board.visible = lib
-            .sounds
-            .iter()
-            .filter(|e| if q.is_empty() { e.tab == tab } else { e.name.to_lowercase().contains(&q) })
-            .map(|e| e.id.clone())
-            .collect();
-        let size = self.settings.pad_size.clamp(0, 2) as usize;
+        let mut shown: Vec<&SoundEntry> =
+            lib.sounds.iter().filter(|e| if q.is_empty() { e.tab == tab } else { e.name.to_lowercase().contains(&q) }).collect();
+        // Stable sorts: ties keep the library's order.
+        match self.settings.sound_sort {
+            1 => {
+                shown.reverse();
+                shown.sort_by_key(|e| std::cmp::Reverse(e.added));
+            }
+            2 => shown.sort_by_key(|e| e.name.to_lowercase()),
+            3 => shown.sort_by(|a, b| a.duration.total_cmp(&b.duration)),
+            4 => shown.sort_by_key(|e| e.color),
+            _ => shown.sort_by_key(|e| e.added),
+        }
+        self.board.visible = shown.iter().map(|e| e.id.clone()).collect();
+        let size = self.settings.pad_size.clamp(0, 3) as usize;
         let (w, h) = PAD_SIZES[size];
         let items: Vec<SoundItem> = self
             .board
@@ -197,6 +206,7 @@ impl App {
         s.set_tab_folder(lib.folder_of_tab(&tab).map(|f| f.path.display().to_string()).unwrap_or_default().into());
         s.set_tab(self.board.tab as i32);
         s.set_size(size as i32);
+        s.set_sort(self.settings.sound_sort);
         s.set_to_mic(self.settings.sounds_to_mic);
         s.set_online(self.board.online);
         s.set_provider(self.board.provider as i32);
@@ -233,7 +243,9 @@ impl App {
         let trim_spec = |id: &str, name: &str| ParamSpec::float(id, name, 0.0, dur, 0.0, "s");
         s.set_sel_start(param_item(&trim_spec("start", "Start"), e.trim_start));
         s.set_sel_end(param_item(&trim_spec("end", "End"), end));
-        let mut facts = format!("{}   {}   {}", fmt_duration(e.duration), e.format, fmt_bytes(e.bytes));
+        // Older entries stored the codec ("pcm_s16le"); show the familiar name.
+        let format = if e.format.starts_with("pcm") { "wav" } else { e.format.as_str() };
+        let mut facts = format!("{}   {}   {}", fmt_duration(e.duration), format, fmt_bytes(e.bytes));
         if let Some(l) = e.lufs {
             facts.push_str(&format!("   {l:.1} LUFS"));
         }
@@ -879,6 +891,16 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         a.settings.pad_size = i;
         a.settings_dirty = true;
         a.refresh_board();
+    });
+    on!(s, on_set_sort, app, |a, i| {
+        a.settings.sound_sort = i;
+        a.settings_dirty = true;
+        a.refresh_board();
+    });
+    on!(s, on_play_selected, app, |a| {
+        if let Some(id) = a.board.selected.last().cloned() {
+            a.play_sound(&id, false);
+        }
     });
     on!(s, on_set_search, app, |a, q| {
         a.board.search = q.to_string();

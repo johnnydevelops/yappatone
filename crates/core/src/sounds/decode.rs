@@ -163,11 +163,13 @@ pub fn resample_interleaved(samples: &[f32], channels: usize, from: u32, to: u32
         }
         pos += chunk;
     }
-    // Remaining frames, then flush the resampler's delay.
-    let input: Vec<&[f32]> = planar.iter().map(|c| &c[pos..]).collect();
-    let res = rs.process_partial(Some(&input), None)?;
-    for (o, r) in out.iter_mut().zip(res) {
-        o.extend_from_slice(&r);
+    // Remaining frames (if any: an empty final chunk is an error), then flush the resampler's delay.
+    if pos < frames {
+        let input: Vec<&[f32]> = planar.iter().map(|c| &c[pos..]).collect();
+        let res = rs.process_partial(Some(&input), None)?;
+        for (o, r) in out.iter_mut().zip(res) {
+            o.extend_from_slice(&r);
+        }
     }
     while out[0].len() < expected + delay {
         let res = rs.process_partial::<&[f32]>(None, None)?;

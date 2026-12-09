@@ -57,6 +57,14 @@ pub struct SoundEntry {
     /// before they are).
     #[serde(default = "yes")]
     pub analysed: bool,
+    /// When it was added (seconds since 1970; 0 for sounds from before this was recorded).
+    #[serde(default)]
+    pub added: u64,
+}
+
+/// Seconds since 1970, for [`SoundEntry::added`].
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 fn yes() -> bool {
@@ -120,6 +128,7 @@ impl Default for SoundEntry {
             external: None,
             stamp: None,
             analysed: true,
+            added: 0,
         }
     }
 }
@@ -320,6 +329,7 @@ impl Library {
             external: Some(path.to_path_buf()),
             stamp: file_stamp(path),
             analysed: false,
+            added: now_secs(),
             ..Default::default()
         };
         self.sounds.push(e.clone());
@@ -400,6 +410,7 @@ impl Library {
             file,
             tab: tab.into(),
             color: (self.sounds.len() % 8) as u8,
+            added: now_secs(),
             ..Default::default()
         };
         e.analyse(decoded, bytes);
@@ -440,7 +451,7 @@ impl Library {
         let file = format!("{new_id}.{ext}");
         fs::create_dir_all(self.files_dir())?;
         fs::copy(self.path_of(&src), self.files_dir().join(&file))?;
-        let mut e = SoundEntry { id: new_id, file, name: format!("{} copy", src.name), ..src };
+        let mut e = SoundEntry { id: new_id, file, name: format!("{} copy", src.name), added: now_secs(), ..src };
         e.hotkey = None;
         if e.external.take().is_some() {
             // A copy of a folder sound is an ordinary sound; it goes to the first tab.
@@ -498,6 +509,7 @@ impl Library {
             e.file = format!("{new_id}.{ext}");
             e.tab = tab.into();
             e.hotkey = None;
+            e.added = now_secs();
             let mut out = fs::File::create(self.files_dir().join(&e.file))?;
             std::io::copy(&mut zf, &mut out)?;
             self.sounds.push(e.clone());

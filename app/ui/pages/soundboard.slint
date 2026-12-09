@@ -31,7 +31,10 @@ export global SoundState {
     in property <int> tab;
     in property <[SoundItem]> sounds;
     // 0 small, 1 medium, 2 large.
+    // 0 small pads, 1 pads, 2 large pads, 3 list.
     in property <int> size: 1;
+    // See the Sort menu.
+    in property <int> sort: 0;
     in property <int> selected-count;
     in property <bool> to-mic: true;
     in property <bool> online: false;
@@ -87,6 +90,8 @@ export global SoundState {
     callback rename-tab(string);
     callback delete-tab();
     callback set-size(int);
+    callback set-sort(int);
+    callback play-selected();
     callback set-search(string);
     callback add-sounds();
     callback stop-all();
@@ -225,6 +230,81 @@ component Pad inherits Rectangle {
     }
 }
 
+// A sound in the list view.
+component ListRow inherits Rectangle {
+    in property <SoundItem> sound;
+    in property <int> index;
+    property <color> tint: Theme.swatches[root.sound.color];
+    border-radius: 6px;
+    background: root.sound.selected ? Theme.panel-raised : ta.has-hover ? Theme.panel : transparent;
+    border-width: root.sound.selected ? 1px : 0px;
+    border-color: Theme.line;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                if (e.modifiers.control || e.modifiers.shift) {
+                    SoundState.select(root.index, true);
+                } else {
+                    SoundState.play(root.index);
+                }
+            }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                SoundState.select(root.index, e.modifiers.control || e.modifiers.shift);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 12px;
+        Rectangle {
+            width: 6px;
+            height: parent.height - 14px;
+            y: 7px;
+            border-radius: 3px;
+            background: root.tint;
+            drop-shadow-blur: root.sound.playing ? 8px : 0px;
+            drop-shadow-color: root.tint;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.sound.name;
+            color: root.sound.playing ? root.tint : Theme.text;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Path {
+            width: 160px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            viewbox-width: 160;
+            viewbox-height: 20;
+            commands: root.sound.wave;
+            fill: root.tint.with-alpha(0.7);
+            stroke: transparent;
+        }
+        Text { width: 56px; text: root.sound.duration; color: Theme.text-dim; vertical-alignment: center; horizontal-alignment: right; }
+        Rectangle {
+            width: 72px;
+            if root.sound.hotkey != "": Rectangle {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                width: hk.preferred-width + 10px;
+                height: 20px;
+                border-radius: 5px;
+                background: Theme.key;
+                hk := Text { text: root.sound.hotkey; color: Theme.text; font-size: 11px; }
+            }
+        }
+        Rectangle {
+            width: 32px;
+            if root.sound.looping: Text { text: "loop"; color: Theme.text-faint; font-size: Theme.size-small; vertical-alignment: center; height: parent.height; }
+        }
+    }
+}
+
 component Swatch inherits Rectangle {
     in property <int> index;
     in property <bool> current;
@@ -325,9 +405,10 @@ component Inspector inherits Panel {
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 6px;
-            Key { bone: true; icon: @image-url("../../assets/icons/headphones.svg"); text: "Preview";  clicked => { SoundState.preview(); } }
+            Key { bone: true; icon: @image-url("../../assets/icons/play.svg"); text: "Play"; clicked => { SoundState.play-selected(); } }
+            IconKey { icon: @image-url("../../assets/icons/headphones.svg"); tooltip: "Preview, only you hear it"; clicked => { SoundState.preview(); } }
             Key { icon: @image-url("../../assets/icons/scissors.svg"); text: "Edit"; clicked => { SoundState.edit(); } }
-            Key { icon: @image-url("../../assets/icons/refresh-cw.svg"); text: "Replace";  clicked => { SoundState.replace(); } }
+            IconKey { icon: @image-url("../../assets/icons/refresh-cw.svg"); tooltip: "Replace the file"; clicked => { SoundState.replace(); } }
         }
     }
 }
@@ -504,9 +585,7 @@ export component SoundboardPage inherits Rectangle {
                 }
                 Key { icon: @image-url("../../assets/icons/volume-2.svg"); text: "Match loudness"; tooltip: "Make the sounds in this tab equally loud"; clicked => { SoundState.normalize(); } }
                 Key { icon: @image-url("../../assets/icons/globe.svg"); text: "Online"; led: true; checked: SoundState.online; clicked => { SoundState.toggle-online(); } }
-                Key { text: "S"; compact: true; checked: SoundState.size == 0; clicked => { SoundState.set-size(0); } }
-                Key { text: "M"; compact: true; checked: SoundState.size == 1; clicked => { SoundState.set-size(1); } }
-                Key { text: "L"; compact: true; checked: SoundState.size == 2; clicked => { SoundState.set-size(2); } }
+
             }
             // Tabs.
             HorizontalLayout {
@@ -537,6 +616,20 @@ export component SoundboardPage inherits Rectangle {
                 IconKey { icon: @image-url("../../assets/icons/plus.svg"); tooltip: "New tab"; clicked => { SoundState.add-tab(); } }
                 IconKey { icon: @image-url("../../assets/icons/pencil.svg"); tooltip: "Rename or delete this tab"; clicked => { tab-popup.show(); } }
                 Rectangle { horizontal-stretch: 1; }
+                Dropdown {
+                    width: 118px;
+                    icon: @image-url("../../assets/icons/layout-grid.svg");
+                    choices: ["Small pads", "Pads", "Large pads", "List"];
+                    current: SoundState.size;
+                    selected(i) => { SoundState.set-size(i); }
+                }
+                Dropdown {
+                    width: 132px;
+                    icon: @image-url("../../assets/icons/list.svg");
+                    choices: ["Date added", "Newest first", "Name", "Length", "Colour"];
+                    current: SoundState.sort;
+                    selected(i) => { SoundState.set-sort(i); }
+                }
                 Key { icon: @image-url("../../assets/icons/folder-input.svg"); text: "Add folder"; tooltip: "A tab that follows a folder"; clicked => { SoundState.add-folder(); } }
                 Key { icon: @image-url("../../assets/icons/archive.svg"); text: "Import pack";  clicked => { SoundState.import-pack(); } }
             }
@@ -561,15 +654,28 @@ export component SoundboardPage inherits Rectangle {
             // Pads.
             sv := ScrollView {
                 vertical-stretch: 1;
-                property <int> columns: max(1, floor((self.visible-width + root.gap) / (root.pad-w + root.gap)));
+                property <bool> list: SoundState.size == 3;
+                property <int> columns: self.list ? 1 : max(1, floor((self.visible-width + root.gap) / (root.pad-w + root.gap)));
+                property <length> row-h: self.list ? 40px : root.pad-h + root.gap;
                 // Size the scrollable area explicitly so the grid starts at the top.
                 content-width: self.visible-width;
-                content-height: max(self.visible-height, ceil(SoundState.sounds.length / self.columns) * (root.pad-h + root.gap));
+                content-height: max(self.visible-height, ceil(SoundState.sounds.length / self.columns) * self.row-h);
                 Rectangle {
                     x: 0;
                     y: 0;
                     width: sv.content-width;
                     height: sv.content-height;
+                    if sv.list: Rectangle {
+                        for s[i] in SoundState.sounds: ListRow {
+                            x: 0;
+                            y: i * sv.row-h;
+                            width: sv.content-width - 12px;
+                            height: sv.row-h - 4px;
+                            sound: s;
+                            index: i;
+                        }
+                    }
+                    if !sv.list: Rectangle {
                     for s[i] in SoundState.sounds: Pad {
                         x: mod(i, sv.columns) * (root.pad-w + root.gap);
                         y: floor(i / sv.columns) * (root.pad-h + root.gap);
@@ -577,6 +683,7 @@ export component SoundboardPage inherits Rectangle {
                         height: root.pad-h;
                         sound: s;
                         index: i;
+                    }
                     }
                     if SoundState.sounds.length == 0: VerticalLayout {
                         alignment: center;
@@ -626,8 +733,22 @@ export component SoundboardPage inherits Rectangle {
                 }
             }
         }
+        // The side panel is always there, so nothing shifts when you select a sound.
         if SoundState.online: OnlinePanel { width: 320px; }
         if !SoundState.online && SoundState.has-selection: Inspector { width: 320px; }
+        if !SoundState.online && !SoundState.has-selection: Panel {
+            width: 320px;
+            Text {
+                text: "Select a sound to see its settings";
+                color: Theme.text-faint;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                width: parent.width - 40px;
+                height: parent.height;
+                x: 20px;
+            }
+        }
     }
 
     if SoundState.editor-open: Editor {}

@@ -167,6 +167,17 @@ mod tests {
     }
 
     #[test]
+    fn resample_handles_exact_chunk_multiples() {
+        // Lengths that are whole multiples of the resampler's chunk used to fail.
+        for frames in [1024usize, 2048, 4096, 1023, 1] {
+            let s = SoundData::new(vec![0.1; frames * 2], 44_100);
+            let r = s.resampled(48_000).unwrap_or_else(|e| panic!("{frames} frames: {e}"));
+            let expected = frames * 48_000 / 44_100;
+            assert!((r.len_frames() as i64 - expected as i64).abs() <= 2, "{frames}: {}", r.len_frames());
+        }
+    }
+
+    #[test]
     fn resample_keeps_duration() {
         let s = sine(440.0, 1.0, 44_100, 0.5);
         let r = s.resampled(48_000).unwrap();
