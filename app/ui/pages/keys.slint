@@ -15,6 +15,9 @@ export struct KeyRow {
 export global KeysState {
     in property <[KeyRow]> rows;
     in property <string> backend;
+    // Non-empty when the desktop registered some keys without assigning them.
+    in property <string> desktop-missing;
+    callback open-desktop-settings();
     callback set-key(int);
     callback clear-key(int);
 }
@@ -28,6 +31,29 @@ export component KeysPage inherits Rectangle {
                 spacing: 10px;
                 Header { text: "Keys"; }
                 if KeysState.backend != "": Text { text: KeysState.backend; color: Theme.text-faint; font-size: Theme.size-small; }
+                if KeysState.desktop-missing != "": Rectangle {
+                    border-radius: 8px;
+                    background: Theme.casing-deep;
+                    border-width: 1px;
+                    border-color: Theme.warn;
+                    HorizontalLayout {
+                        padding: 8px;
+                        padding-left: 12px;
+                        spacing: 10px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: KeysState.desktop-missing;
+                            color: Theme.warn;
+                            wrap: word-wrap;
+                        }
+                        Key {
+                            icon: @image-url("../../assets/icons/settings.svg");
+                            text: "Set them in desktop settings";
+                            clicked => { KeysState.open-desktop-settings(); }
+                        }
+                    }
+                }
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {

@@ -76,6 +76,8 @@ pub struct Cmds {
     hotkey_rx: Option<Receiver<HotkeyEvent>>,
     bindings: Vec<(Binding, Hotkey)>,
     pub backend_name: String,
+    /// Last seen counter of the desktop's "registered without a key" list.
+    unassigned_seen: u64,
     runner: Runner,
     listener: Option<Arc<Listener>>,
     /// Shared with the mic forwarding thread.
@@ -100,6 +102,7 @@ impl Cmds {
             hotkey_rx: None,
             bindings: Vec::new(),
             backend_name: "not started".into(),
+            unassigned_seen: 0,
             runner: Runner::new(),
             listener: None,
             listener_slot: Arc::new(Mutex::new(None)),
@@ -714,7 +717,26 @@ impl App {
         }
     }
 
+    /// Open the desktop's own shortcut settings (Wayland portal).
+    pub(crate) fn open_desktop_shortcuts(&mut self) {
+        if let Some(b) = self.cmds.hotkeys.as_mut() {
+            b.open_settings();
+        }
+    }
+
     pub(crate) fn commands_tick(&mut self) {
+        // Shortcuts the desktop registered without a key.
+        if let Some(b) = self.cmds.hotkeys.as_ref() {
+            let (n, missing) = b.unassigned();
+            if n != self.cmds.unassigned_seen {
+                self.cmds.unassigned_seen = n;
+                let text = if missing.is_empty() { String::new() } else { format!("No key from your desktop yet: {}", missing.join(", ")) };
+                if !missing.is_empty() {
+                    self.toast("Some keys weren't set up by your desktop. See the Keys page.", true);
+                }
+                self.ui().global::<KeysState>().set_desktop_missing(text.into());
+            }
+        }
         // Hotkeys.
         let events: Vec<HotkeyEvent> = self.cmds.hotkey_rx.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
         for ev in events {

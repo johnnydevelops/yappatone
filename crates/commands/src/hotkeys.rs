@@ -42,6 +42,15 @@ pub trait HotkeyBackend {
     fn name(&self) -> &str;
     /// Whether key releases are reported (needed for hold-to-talk style commands).
     fn reports_release(&self) -> bool;
+    /// Shortcuts the desktop registered without giving them a key (their descriptions), and a
+    /// counter that changes whenever that list does.
+    fn unassigned(&self) -> (u64, Vec<String>) {
+        (0, Vec::new())
+    }
+    /// Open the desktop's own settings for these shortcuts. False if there are none.
+    fn open_settings(&mut self) -> bool {
+        false
+    }
 }
 
 /// Pick the best backend for this system. Must be called on the main thread.
@@ -352,7 +361,19 @@ mod linux {
 
     enum PortalMsg {
         Bind(Vec<PortalEntry>),
+        Configure,
         Stop,
+    }
+
+    /// Shared with the app: (counter, descriptions of shortcuts without a key).
+    type Unassigned = std::sync::Arc<std::sync::Mutex<(u64, Vec<String>)>>;
+
+    fn set_unassigned(status: &Unassigned, list: Vec<String>) {
+        let mut s = status.lock().unwrap_or_else(|e| e.into_inner());
+        if s.1 != list {
+            s.0 += 1;
+            s.1 = list;
+        }
     }
 
     /// The portal's shortcut id. It includes the keys because the desktop keeps the trigger it
@@ -370,6 +391,7 @@ mod linux {
     pub struct PortalBackend {
         tx: tokio::sync::mpsc::UnboundedSender<PortalMsg>,
         pending: Vec<PortalEntry>,
+        unassigned: Unassigned,
     }
 
     /// The trigger in the shortcut-string format the portal expects, e.g. "CTRL+SHIFT+a".
@@ -389,6 +411,8 @@ mod linux {
         pub fn new(events: Sender<HotkeyEvent>) -> anyhow::Result<Self> {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             let (ready_tx, ready_rx) = crossbeam_channel::bounded::<anyhow::Result<()>>(1);
+            let unassigned = Unassigned::default();
+            let status = unassigned.clone();
             std::thread::Builder::new().name("yappatone-portal".into()).spawn(move || {
                 let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     Ok(rt) => rt,
@@ -397,10 +421,10 @@ mod linux {
                         return;
                     }
                 };
-                rt.block_on(portal_main(rx, events, ready_tx));
+                rt.block_on(portal_main(rx, events, ready_tx, status));
             })?;
             match ready_rx.recv_timeout(Duration::from_secs(3)) {
-                Ok(Ok(())) => Ok(Self { tx, pending: Vec::new() }),
+                Ok(Ok(())) => Ok(Self { tx, pending: Vec::new(), unassigned }),
                 Ok(Err(e)) => Err(e),
                 Err(_) => Err(anyhow!("the desktop portal didn't answer")),
             }
@@ -411,6 +435,7 @@ mod linux {
         mut rx: tokio::sync::mpsc::UnboundedReceiver<PortalMsg>,
         events: Sender<HotkeyEvent>,
         ready: crossbeam_channel::Sender<anyhow::Result<()>>,
+        status: Unassigned,
     ) {
         use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
         use futures_util::StreamExt;
@@ -433,10 +458,27 @@ mod linux {
                 return;
             }
         };
+        // Changes the user makes in the desktop's shortcut settings.
+        let mut changed = match portal.receive_shortcuts_changed().await {
+            Ok(c) => Some(Box::pin(c)),
+            Err(_) => None,
+        };
         let _ = ready.send(Ok(()));
         let mut session = None;
-        // Portal shortcut id → our id, for the current bindings.
+        // Portal shortcut id → our id, for the current bindings, and → description.
         let mut ids: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+        let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        // The desktop answers with the shortcuts it registered; an empty trigger means it has
+        // no key, e.g. because its confirmation dialog was closed. It won't ask again for that id.
+        let report = |shortcuts: &[ashpd::desktop::global_shortcuts::Shortcut], names: &std::collections::HashMap<String, String>| {
+            let mut missing: Vec<String> = shortcuts
+                .iter()
+                .filter(|b| b.trigger_description().trim().is_empty())
+                .filter_map(|b| names.get(b.id()).cloned())
+                .collect();
+            missing.sort();
+            set_unassigned(&status, missing);
+        };
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
@@ -446,7 +488,9 @@ mod linux {
                             let _ = s.close().await;
                         }
                         ids.clear();
+                        names.clear();
                         if list.is_empty() {
+                            set_unassigned(&status, Vec::new());
                             continue;
                         }
                         let shortcuts: Vec<NewShortcut> = list
@@ -454,6 +498,7 @@ mod linux {
                             .map(|e| {
                                 let pid = portal_id(e);
                                 ids.insert(pid.clone(), e.id);
+                                names.insert(pid.clone(), e.description.clone());
                                 NewShortcut::new(pid, e.description.clone()).preferred_trigger(portal_trigger(&e.hotkey).as_deref())
                             })
                             .collect();
@@ -462,17 +507,34 @@ mod linux {
                                 match portal.bind_shortcuts(&s, &shortcuts, None, Default::default()).await.and_then(|r| r.response()) {
                                     Ok(bound) => {
                                         for b in bound.shortcuts() {
-                                            log::info!("shortcut {} is {}", b.id(), b.trigger_description());
+                                            log::info!("shortcut {} is {:?}", b.id(), b.trigger_description());
                                         }
+                                        report(bound.shortcuts(), &names);
                                     }
-                                    Err(e) => log::warn!("binding shortcuts failed: {e}"),
+                                    Err(e) => {
+                                        // Usually the user declined the desktop's dialog.
+                                        log::warn!("binding shortcuts failed: {e}");
+                                        let mut all: Vec<String> = names.values().cloned().collect();
+                                        all.sort();
+                                        set_unassigned(&status, all);
+                                    }
                                 }
                                 session = Some(s);
                             }
                             Err(e) => log::warn!("couldn't start a shortcuts session: {e}"),
                         }
                     }
+                    Some(PortalMsg::Configure) => {
+                        if let Some(s) = &session
+                            && let Err(e) = portal.configure_shortcuts(s, None, Default::default()).await
+                        {
+                            log::warn!("couldn't open the desktop's shortcut settings: {e}");
+                        }
+                    }
                     Some(PortalMsg::Stop) | None => break,
+                },
+                Some(c) = async { match changed.as_mut() { Some(c) => c.next().await, None => std::future::pending().await } } => {
+                    report(c.shortcuts(), &names);
                 },
                 Some(a) = activated.next() => {
                     if let Some(&id) = ids.get(a.shortcut_id()) {
@@ -516,6 +578,14 @@ mod linux {
 
         fn reports_release(&self) -> bool {
             true
+        }
+
+        fn unassigned(&self) -> (u64, Vec<String>) {
+            self.unassigned.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        }
+
+        fn open_settings(&mut self) -> bool {
+            self.tx.send(PortalMsg::Configure).is_ok()
         }
     }
 

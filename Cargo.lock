@@ -7654,7 +7654,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "yappatone"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -7682,7 +7682,7 @@ dependencies = [
 
 [[package]]
 name = "yappatone-commands"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "ashpd 0.14.3",
@@ -7704,7 +7704,7 @@ dependencies = [
 
 [[package]]
 name = "yappatone-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "cpal",
@@ -7728,7 +7728,7 @@ dependencies = [
 
 [[package]]
 name = "yappatone-script"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -7742,7 +7742,7 @@ dependencies = [
 
 [[package]]
 name = "yappatone-tts"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64",

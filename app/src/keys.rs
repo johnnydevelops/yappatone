@@ -27,6 +27,16 @@ pub const APP_KEYS: &[(&str, &str, &str)] = &[
     ("panic", "Panic", "Mutes your mic, stops all sounds and clears effect tails"),
 ];
 
+/// Run `f` on the UI thread once the current callback has returned and released the app.
+fn later(ui: AppWindow, f: impl FnOnce(AppWindow) + 'static) {
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(ui) = weak.upgrade() {
+            f(ui);
+        }
+    });
+}
+
 pub fn app_key(id: &str) -> Option<&'static str> {
     APP_KEYS.iter().find(|(k, _, _)| *k == id).map(|(k, _, _)| *k)
 }
@@ -62,9 +72,10 @@ impl App {
                 self.toast(&format!("Switched to {name}"), false);
             }
             "save_clip" => self.save_clip(),
-            "stop_speech" => self.ui().global::<SpeakState>().invoke_stop(),
-            "speak_box" => self.ui().global::<SpeakState>().invoke_speak(),
-            "toggle_listening" => self.ui().global::<CommandsState>().invoke_toggle_listening(),
+            // These run UI callbacks, which need the app themselves: run them after this one returns.
+            "stop_speech" => later(self.ui(), |ui| ui.global::<SpeakState>().invoke_stop()),
+            "speak_box" => later(self.ui(), |ui| ui.global::<SpeakState>().invoke_speak()),
+            "toggle_listening" => later(self.ui(), |ui| ui.global::<CommandsState>().invoke_toggle_listening()),
             "show_window" => {
                 let ui = self.ui();
                 if ui.window().is_visible() && !ui.window().is_minimized() {
@@ -77,7 +88,7 @@ impl App {
                     self.show_window();
                 }
             }
-            "panic" => self.ui().global::<VoiceState>().invoke_kill(),
+            "panic" => later(self.ui(), |ui| ui.global::<VoiceState>().invoke_kill()),
             _ => {}
         }
     }
@@ -128,6 +139,7 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
             a.begin_hotkey_capture(HotkeyTarget::AppKey(id));
         }
     });
+    on!(s, on_open_desktop_settings, app, |a| a.open_desktop_shortcuts());
     on!(s, on_clear_key, app, |a, i| {
         if let Some((id, _, _)) = APP_KEYS.get(i as usize) {
             a.settings.keybinds.remove(*id);

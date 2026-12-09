@@ -144,7 +144,8 @@ export component SpeakPage inherits Rectangle {
                         width: parent.width - 8px;
                         height: parent.height - 8px;
                         capture-key-pressed(e) => {
-                            if (e.text == Key.Return && e.modifiers.control) {
+                            // Enter speaks. Shift+Enter adds a new line.
+                            if (e.text == Key.Return && !e.modifiers.shift) {
                                 SpeakState.speak();
                                 return accept;
                             }

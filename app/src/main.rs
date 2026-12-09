@@ -91,6 +91,9 @@ fn main() -> anyhow::Result<()> {
         if let Some(w) = std::env::var("YAPPATONE_SNAPSHOT_WIDTH").ok().and_then(|w| w.parse::<f32>().ok()) {
             ui.window().set_size(slint::LogicalSize::new(w, 720.0));
         }
+        if let Ok(msg) = std::env::var("YAPPATONE_SNAPSHOT_MISSING") {
+            ui.global::<KeysState>().set_desktop_missing(msg.into());
+        }
         if let Ok(msg) = std::env::var("YAPPATONE_SNAPSHOT_TOAST") {
             app.borrow_mut().toast(&msg, false);
         }
