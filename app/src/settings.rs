@@ -11,6 +11,9 @@ use yappatone_tts::TtsConfig;
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub root: PathBuf,
+    /// Running from a portable folder: data stays beside the program, and nothing is added
+    /// to the app menu.
+    pub portable: bool,
 }
 
 impl Paths {
@@ -20,15 +23,15 @@ impl Paths {
     pub fn detect() -> Self {
         if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
             && dir.join("portable").exists() {
-                return Self { root: dir.join("data") };
+                return Self { root: dir.join("data"), portable: true };
             }
         if let Ok(dir) = std::env::var("YAPPATONE_DATA") {
-            return Self { root: PathBuf::from(dir) };
+            return Self { root: PathBuf::from(dir), portable: false };
         }
         let root = directories::ProjectDirs::from("", "", "Yappatone")
             .map(|d| d.data_dir().to_path_buf())
             .unwrap_or_else(|| PathBuf::from("yappatone-data"));
-        Self { root }
+        Self { root, portable: false }
     }
 
     pub fn ensure(&self) -> std::io::Result<()> {

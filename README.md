@@ -24,10 +24,15 @@ It runs on **Linux** and **Windows**. macOS is on the way.
 
 ## Install
 
-Download the latest version for your system from the [releases page](https://github.com/johnnydevelops/yappatone/releases) and unpack it:
+Download the latest version from the [releases page](https://github.com/johnnydevelops/yappatone/releases).
 
-- **Linux:** run `yappatone` from the unpacked folder. It adds itself to your app menu the first time it runs (and updates that entry if you move the folder).
-- **Windows:** run `yappatone.exe`. Windows may warn you the first time because the program isn't signed yet. Choose *More info*, then *Run anyway*.
+**Windows**
+- **Installer** (`…-setup.exe`): installs for your user, adds Yappatone to the Start menu, and can be uninstalled from Windows settings. Windows may warn you the first time because the program isn't signed yet. Choose *More info*, then *Run anyway*.
+- **Portable** (`…-portable.zip`): unzip anywhere and run `yappatone.exe`. Settings and sounds stay in a `data` folder next to it, and nothing is added to the Start menu.
+
+**Linux**
+- **AppImage**: make it executable (`chmod +x yappatone-*.AppImage`) and run it. It adds itself to your app menu the first time it runs.
+- **Portable** (`…-portable.tar.gz`): unpack anywhere and run `yappatone`. Settings and sounds stay in a `data` folder next to it.
 
 You can also [build it yourself](#build-it-yourself).
 
@@ -114,7 +119,7 @@ The program ends up in `target/release/yappatone`. On Windows, `cargo build --re
 
 To have Yappatone start (minimized) when you log in, switch on *Start Yappatone when I log in* in **Setup**.
 
-Your settings, voices, sounds and scripts live in `~/.local/share/yappatone` on Linux and `%APPDATA%\Yappatone` on Windows. Put an empty file called `portable` next to the program to keep everything in a `data` folder beside it instead.
+Your settings, voices, sounds and scripts live in `~/.local/share/yappatone` on Linux and `%APPDATA%\Yappatone` on Windows, or in the `data` folder of a portable copy (a copy with an empty file called `portable` next to the program).
 
 ## For developers
 

@@ -898,7 +898,10 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         a.refresh_board();
     });
     on!(s, on_play_selected, app, |a| {
-        if let Some(id) = a.board.selected.last().cloned() {
+        // Hold-mode sounds are handled by press/release.
+        if let Some(id) = a.board.selected.last().cloned()
+            && !a.board.library.get(&id).is_some_and(|e| e.mode == PlayMode::Hold)
+        {
             a.play_sound(&id, false);
         }
     });
@@ -949,11 +952,36 @@ pub fn wire(ui: &AppWindow, app: &Shared) {
         a.refresh_board();
         a.toast(&format!("Matched the loudness of {}", crate::util::count(n, "sound")), false);
     });
+    // "Play while held" sounds start on mouse down and stop on mouse up; the rest play on click.
+    on!(s, on_press, app, |a, i| {
+        let Some(id) = a.board.visible.get(i as usize).cloned() else { return };
+        if a.board.library.get(&id).is_some_and(|e| e.mode == PlayMode::Hold) {
+            a.play_sound(&id, false);
+        }
+    });
     on!(s, on_play, app, |a, i| {
         let Some(id) = a.board.visible.get(i as usize).cloned() else { return };
         a.board.selected = vec![id.clone()];
-        a.play_sound(&id, false);
+        if a.board.library.get(&id).is_some_and(|e| e.mode == PlayMode::Hold) {
+            a.stop_sound(&id);
+        } else {
+            a.play_sound(&id, false);
+        }
         a.refresh_board();
+    });
+    on!(s, on_press_selected, app, |a| {
+        if let Some(id) = a.board.selected.last().cloned()
+            && a.board.library.get(&id).is_some_and(|e| e.mode == PlayMode::Hold)
+        {
+            a.play_sound(&id, false);
+        }
+    });
+    on!(s, on_release_selected, app, |a| {
+        if let Some(id) = a.board.selected.last().cloned()
+            && a.board.library.get(&id).is_some_and(|e| e.mode == PlayMode::Hold)
+        {
+            a.stop_sound(&id);
+        }
     });
     on!(s, on_select, app, |a, i, extend| {
         let Some(id) = a.board.visible.get(i as usize).cloned() else { return };

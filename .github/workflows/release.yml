@@ -1,9 +1,11 @@
 name: Release
 
-# Push a tag like v0.1.0 to build Linux and Windows downloads and attach them to a GitHub release.
+# A tag like v0.1.1 builds every download and publishes them as a GitHub release.
+# Running it by hand ("Run workflow") builds the same files as artifacts, without releasing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,8 +15,8 @@ env:
 
 jobs:
   linux:
-    # The oldest supported runner, so the binary works on older distributions too.
-    runs-on: ubuntu-22.04
+    # PipeWire's Rust bindings need the newer PipeWire headers of 24.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -23,21 +25,48 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config clang libasound2-dev libpulse-dev libpipewire-0.3-dev \
-            libxkbcommon-dev libfontconfig1-dev libx11-dev libxi-dev libxtst-dev libudev-dev
+            libxkbcommon-dev libfontconfig1-dev libx11-dev libxi-dev libxtst-dev libudev-dev file
       - name: Build
-        run: cargo build --release -p yappatone
-      - name: Package
+        run: cargo build --release --locked -p yappatone
+      - name: Version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        if: startsWith(github.ref, 'refs/tags/')
+      - name: Version (manual run)
+        run: echo "VERSION=dev" >> "$GITHUB_ENV"
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      - name: Portable archive
         run: |
-          name=yappatone-${GITHUB_REF_NAME}-linux-x86_64
+          name=yappatone-v$VERSION-linux-x86_64-portable
           mkdir -p $name/docs
           cp target/release/yappatone README.md LICENSE THIRD_PARTY.md $name/
           cp docs/*.md $name/docs/
-          cp packaging/linux/io.github.yappatone.Yappatone.desktop packaging/linux/io.github.yappatone.Yappatone.svg $name/
+          # Keeps settings and sounds in a data folder next to the program.
+          touch $name/portable
           tar czf $name.tar.gz $name
+      - name: AppImage
+        run: |
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
+          cp target/release/yappatone AppDir/usr/bin/
+          cp packaging/linux/io.github.yappatone.Yappatone.desktop AppDir/ AppDir/usr/share/applications/
+          cp packaging/linux/io.github.yappatone.Yappatone.svg AppDir/ AppDir/usr/share/icons/hicolor/scalable/apps/
+          ln -s usr/bin/yappatone AppDir/AppRun
+          curl -sSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir yappatone-v$VERSION-linux-x86_64.AppImage
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: yappatone-*.tar.gz
+          files: |
+            yappatone-*.tar.gz
+            yappatone-*.AppImage
           generate_release_notes: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: linux
+          path: |
+            yappatone-*.tar.gz
+            yappatone-*.AppImage
 
   windows:
     runs-on: windows-latest
@@ -46,16 +75,40 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --release -p yappatone
-      - name: Package
+        run: cargo build --release --locked -p yappatone
+      - name: Version
         shell: pwsh
         run: |
-          $name = "yappatone-$env:GITHUB_REF_NAME-windows-x86_64"
+          $v = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { 'dev' }
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $name = "yappatone-v$env:VERSION-windows-x86_64-portable"
           New-Item -ItemType Directory -Path "$name/docs" | Out-Null
-          Copy-Item target/release/yappatone.exe, README.md, LICENSE, THIRD_PARTY.md $name/
+          Copy-Item target/release/yappatone.exe, README.md, THIRD_PARTY.md $name/
+          Copy-Item LICENSE "$name/LICENSE.txt"
           Copy-Item docs/*.md "$name/docs/"
+          # Keeps settings and sounds in a data folder next to the program.
+          New-Item -ItemType File -Path "$name/portable" | Out-Null
           Set-Content -Path "$name/Yappatone (software rendering).bat" -Value "@start `"`" `"%~dp0yappatone.exe`" --software-render"
           Compress-Archive -Path $name -DestinationPath "$name.zip"
+      - name: Installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging\windows\yappatone.iss
+          Move-Item dist\*-setup.exe .
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: yappatone-*.zip
+          files: |
+            yappatone-*.zip
+            yappatone-*-setup.exe
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: windows
+          path: |
+            yappatone-*.zip
+            yappatone-*-setup.exe

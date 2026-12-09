@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub const MINIMIZED_FLAG: &str = "--minimized";
 
 fn exe() -> anyhow::Result<PathBuf> {
-    Ok(std::env::current_exe()?)
+    crate::desktop::launcher().ok_or_else(|| anyhow::anyhow!("couldn't find the program"))
 }
 
 #[cfg(target_os = "linux")]

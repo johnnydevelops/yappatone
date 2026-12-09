@@ -103,6 +103,10 @@ export global SoundState {
 
     // Pads: index in the visible list. `select` adds to the selection when `extend`.
     callback play(int);
+    // Mouse button down on a sound (for "Play while held").
+    callback press(int);
+    callback press-selected();
+    callback release-selected();
     callback select(int, bool);
     callback select-none();
     callback select-all();
@@ -216,6 +220,9 @@ component Pad inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !(e.modifiers.control || e.modifiers.shift)) {
+                SoundState.press(root.index);
+            }
             if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
                 if (e.modifiers.control || e.modifiers.shift) {
                     SoundState.select(root.index, true);
@@ -242,6 +249,9 @@ component ListRow inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !(e.modifiers.control || e.modifiers.shift)) {
+                SoundState.press(root.index);
+            }
             if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
                 if (e.modifiers.control || e.modifiers.shift) {
                     SoundState.select(root.index, true);
@@ -405,7 +415,14 @@ component Inspector inherits Panel {
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 6px;
-            Key { bone: true; icon: @image-url("../../assets/icons/play.svg"); text: "Play"; clicked => { SoundState.play-selected(); } }
+            Key {
+                bone: true;
+                icon: @image-url("../../assets/icons/play.svg");
+                text: "Play";
+                pressed-down => { SoundState.press-selected(); }
+                released => { SoundState.release-selected(); }
+                clicked => { SoundState.play-selected(); }
+            }
             IconKey { icon: @image-url("../../assets/icons/headphones.svg"); tooltip: "Preview, only you hear it"; clicked => { SoundState.preview(); } }
             Key { icon: @image-url("../../assets/icons/scissors.svg"); text: "Edit"; clicked => { SoundState.edit(); } }
             IconKey { icon: @image-url("../../assets/icons/refresh-cw.svg"); tooltip: "Replace the file"; clicked => { SoundState.replace(); } }

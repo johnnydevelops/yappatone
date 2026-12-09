@@ -416,8 +416,25 @@ impl App {
         };
         backend.unregister_all();
         let mut errors = Vec::new();
-        for (i, (_, hk)) in bindings.iter().enumerate() {
-            if let Err(e) = backend.register(i as u32, hk) {
+        for (i, (binding, hk)) in bindings.iter().enumerate() {
+            // Stable names and readable descriptions, shown in the desktop's shortcut settings.
+            let (name, description) = match binding {
+                Binding::Command(id) => (
+                    format!("command.{id}"),
+                    self.cmds.set.find(id).map(|c| c.name.clone()).unwrap_or_else(|| "Command".into()),
+                ),
+                Binding::Sound(id) => (
+                    format!("sound.{id}"),
+                    format!("Play {}", self.board.library.get(id).map(|e| e.name.as_str()).unwrap_or("sound")),
+                ),
+                Binding::Voice(name) => (format!("voice.{name}"), format!("Switch to {name}")),
+                Binding::PushToTalk => ("listen.hold".into(), "Hold to give voice commands".into()),
+                Binding::AppKey(id) => (
+                    format!("app.{id}"),
+                    crate::keys::APP_KEYS.iter().find(|(k, _, _)| k == id).map(|(_, n, _)| (*n).to_string()).unwrap_or_default(),
+                ),
+            };
+            if let Err(e) = backend.register_named(i as u32, &name, &description, hk) {
                 errors.push(format!("{}: {e}", hk.label()));
             }
         }

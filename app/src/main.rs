@@ -60,7 +60,7 @@ fn main() -> anyhow::Result<()> {
 
     // Before hotkeys start: the desktop portal checks Yappatone's app id against this entry.
     if std::env::var_os("YAPPATONE_SNAPSHOT").is_none() {
-        desktop::ensure_entry();
+        desktop::ensure_entry(paths.portable);
     }
     let ui = AppWindow::new()?;
     // On Wayland the window's icon comes from the desktop entry with this id.

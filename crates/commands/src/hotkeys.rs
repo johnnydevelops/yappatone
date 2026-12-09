@@ -27,6 +27,12 @@ pub struct HotkeyEvent {
 pub trait HotkeyBackend {
     /// Add a hotkey. Some backends only apply it on [`commit`](Self::commit).
     fn register(&mut self, id: u32, hotkey: &Hotkey) -> anyhow::Result<()>;
+    /// Like [`register`](Self::register), with a stable `name` (e.g. "app.stop_sounds") and a
+    /// human `description`. The desktop portal needs these: it remembers shortcuts by id.
+    fn register_named(&mut self, id: u32, name: &str, description: &str, hotkey: &Hotkey) -> anyhow::Result<()> {
+        let _ = (name, description);
+        self.register(id, hotkey)
+    }
     fn unregister_all(&mut self);
     /// Apply the registrations made since the last `unregister_all`.
     fn commit(&mut self) -> anyhow::Result<()> {
@@ -335,15 +341,35 @@ mod linux {
     /// The app id Yappatone registers with the desktop portal (matches its .desktop file).
     pub const APP_ID: &str = "io.github.yappatone.Yappatone";
 
+    /// A shortcut to bind: our id, stable name, description, keys.
+    #[derive(Clone)]
+    struct PortalEntry {
+        id: u32,
+        name: String,
+        description: String,
+        hotkey: Hotkey,
+    }
+
     enum PortalMsg {
-        Bind(Vec<(u32, Hotkey)>),
+        Bind(Vec<PortalEntry>),
         Stop,
+    }
+
+    /// The portal's shortcut id. It includes the keys because the desktop keeps the trigger it
+    /// remembers for an id and treats a new trigger only as a hint: a changed key needs a new id.
+    fn portal_id(e: &PortalEntry) -> String {
+        let keys: String = portal_trigger(&e.hotkey)
+            .unwrap_or_default()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+            .collect();
+        format!("{}@{keys}", e.name)
     }
 
     /// Hotkeys through the XDG GlobalShortcuts portal, on a background thread.
     pub struct PortalBackend {
         tx: tokio::sync::mpsc::UnboundedSender<PortalMsg>,
-        pending: Vec<(u32, Hotkey)>,
+        pending: Vec<PortalEntry>,
     }
 
     /// The trigger in the shortcut-string format the portal expects, e.g. "CTRL+SHIFT+a".
@@ -409,7 +435,8 @@ mod linux {
         };
         let _ = ready.send(Ok(()));
         let mut session = None;
-        let parse = |id: &str| id.strip_prefix("yappatone-").and_then(|n| n.parse::<u32>().ok());
+        // Portal shortcut id → our id, for the current bindings.
+        let mut ids: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
@@ -418,17 +445,26 @@ mod linux {
                             let s: ashpd::desktop::Session<GlobalShortcuts> = s;
                             let _ = s.close().await;
                         }
+                        ids.clear();
                         if list.is_empty() {
                             continue;
                         }
                         let shortcuts: Vec<NewShortcut> = list
                             .iter()
-                            .map(|(id, hk)| NewShortcut::new(format!("yappatone-{id}"), hk.label()).preferred_trigger(portal_trigger(hk).as_deref()))
+                            .map(|e| {
+                                let pid = portal_id(e);
+                                ids.insert(pid.clone(), e.id);
+                                NewShortcut::new(pid, e.description.clone()).preferred_trigger(portal_trigger(&e.hotkey).as_deref())
+                            })
                             .collect();
                         match portal.create_session(Default::default()).await {
                             Ok(s) => {
                                 match portal.bind_shortcuts(&s, &shortcuts, None, Default::default()).await.and_then(|r| r.response()) {
-                                    Ok(bound) => log::info!("desktop portal bound {} shortcut(s)", bound.shortcuts().len()),
+                                    Ok(bound) => {
+                                        for b in bound.shortcuts() {
+                                            log::info!("shortcut {} is {}", b.id(), b.trigger_description());
+                                        }
+                                    }
                                     Err(e) => log::warn!("binding shortcuts failed: {e}"),
                                 }
                                 session = Some(s);
@@ -439,12 +475,12 @@ mod linux {
                     Some(PortalMsg::Stop) | None => break,
                 },
                 Some(a) = activated.next() => {
-                    if let Some(id) = parse(a.shortcut_id()) {
+                    if let Some(&id) = ids.get(a.shortcut_id()) {
                         let _ = events.send(HotkeyEvent { id, pressed: true });
                     }
                 },
                 Some(d) = deactivated.next() => {
-                    if let Some(id) = parse(d.shortcut_id()) {
+                    if let Some(&id) = ids.get(d.shortcut_id()) {
                         let _ = events.send(HotkeyEvent { id, pressed: false });
                     }
                 },
@@ -457,8 +493,12 @@ mod linux {
 
     impl HotkeyBackend for PortalBackend {
         fn register(&mut self, id: u32, hotkey: &Hotkey) -> anyhow::Result<()> {
+            self.register_named(id, &format!("hotkey{id}"), &hotkey.label(), hotkey)
+        }
+
+        fn register_named(&mut self, id: u32, name: &str, description: &str, hotkey: &Hotkey) -> anyhow::Result<()> {
             portal_trigger(hotkey).ok_or_else(|| anyhow!("key {} isn't supported", hotkey.label()))?;
-            self.pending.push((id, hotkey.clone()));
+            self.pending.push(PortalEntry { id, name: name.to_string(), description: description.to_string(), hotkey: hotkey.clone() });
             Ok(())
         }
 

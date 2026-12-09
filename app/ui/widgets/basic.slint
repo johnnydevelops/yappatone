@@ -16,6 +16,9 @@ export component Key inherits Rectangle {
     in property <bool> compact: false;
     callback clicked();
     callback right-clicked();
+    // Mouse button down and up on the key (for press-and-hold actions).
+    callback pressed-down();
+    callback released();
 
     property <bool> lit: root.checked && !root.led;
     property <color> cap: !root.enabled ? Theme.key.darker(0.2)
@@ -85,6 +88,12 @@ export component Key inherits Rectangle {
         pointer-event(e) => {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                 root.right-clicked();
+            }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.pressed-down();
+            }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                root.released();
             }
         }
     }
