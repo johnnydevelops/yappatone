@@ -23,6 +23,34 @@ pub fn is_enabled() -> bool {
     entry_path().is_some_and(|p| p.exists())
 }
 
+/// If Yappatone starts at login, make that start this copy: the program may have moved
+/// since it was switched on (a new version in another folder).
+#[cfg(target_os = "linux")]
+pub fn refresh() -> anyhow::Result<()> {
+    let Some(path) = entry_path().filter(|p| p.exists()) else { return Ok(()) };
+    let old = std::fs::read_to_string(&path)?;
+    // Only the Exec line: the desktop keeps its own settings in this file too.
+    let exec = exec_line()?;
+    let new: String = old.lines().map(|l| format!("{}\n", if l.starts_with("Exec=") { &exec } else { l })).collect();
+    if new != old {
+        std::fs::write(path, new)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn refresh() -> anyhow::Result<()> {
+    if is_enabled() { set_enabled(true) } else { Ok(()) }
+}
+
+#[cfg(target_os = "linux")]
+fn exec_line() -> anyhow::Result<String> {
+    // Quote the program path for the Exec key (spec: double quotes, escape \\ " ` $).
+    let exe = exe()?.display().to_string();
+    let quoted: String = exe.chars().flat_map(|c| if matches!(c, '\\' | '"' | '`' | '$') { vec!['\\', c] } else { vec![c] }).collect();
+    Ok(format!("Exec=\"{quoted}\" {MINIMIZED_FLAG}"))
+}
+
 #[cfg(target_os = "linux")]
 pub fn set_enabled(on: bool) -> anyhow::Result<()> {
     let path = entry_path().ok_or_else(|| anyhow::anyhow!("couldn't find your config folder"))?;
@@ -33,11 +61,9 @@ pub fn set_enabled(on: bool) -> anyhow::Result<()> {
         return Ok(());
     }
     std::fs::create_dir_all(path.parent().unwrap())?;
-    // Quote the program path for the Exec key (spec: double quotes, escape \\ " ` $).
-    let exe = exe()?.display().to_string();
-    let quoted: String = exe.chars().flat_map(|c| if matches!(c, '\\' | '"' | '`' | '$') { vec!['\\', c] } else { vec![c] }).collect();
+    let exec = exec_line()?;
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Yappatone\nComment=Voice changer, soundboard, text to speech and voice commands\nExec=\"{quoted}\" {MINIMIZED_FLAG}\nIcon=yappatone\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=Yappatone\nComment=Voice changer, soundboard, text to speech and voice commands\n{exec}\nIcon=io.github.yappatone.Yappatone\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     );
     std::fs::write(path, entry)?;
     Ok(())
@@ -124,7 +150,15 @@ mod tests {
         let text = std::fs::read_to_string(dir.path().join("autostart/yappatone.desktop")).unwrap();
         assert!(text.contains("--minimized") && text.contains("Exec=\""));
         assert!(super::is_enabled());
+        // A copy that has moved takes the entry over, and leaves the rest of it alone.
+        let path = dir.path().join("autostart/yappatone.desktop");
+        std::fs::write(&path, "[Desktop Entry]\nExec=\"/old/yappatone\" --minimized\nHidden=true\n").unwrap();
+        super::refresh().unwrap();
+        let exec = super::exec_line().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("[Desktop Entry]\n{exec}\nHidden=true\n"));
         super::set_enabled(false).unwrap();
+        // Switched off stays off.
+        super::refresh().unwrap();
         assert!(!super::is_enabled());
     }
 }

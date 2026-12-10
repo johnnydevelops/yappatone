@@ -61,6 +61,12 @@ fn main() -> anyhow::Result<()> {
     // Before hotkeys start: the desktop portal checks Yappatone's app id against this entry.
     if std::env::var_os("YAPPATONE_SNAPSHOT").is_none() {
         desktop::ensure_entry(paths.portable);
+        // Not for test runs with their own data folder.
+        if std::env::var_os("YAPPATONE_DATA").is_none()
+            && let Err(e) = autostart::refresh()
+        {
+            log::warn!("couldn't update the login entry: {e:#}");
+        }
     }
     let ui = AppWindow::new()?;
     // On Wayland the window's icon comes from the desktop entry with this id.
@@ -93,9 +99,6 @@ fn main() -> anyhow::Result<()> {
         }
         if std::env::var_os("YAPPATONE_SNAPSHOT_DESKTOP").is_some() {
             ui.global::<KeysState>().set_desktop(true);
-        }
-        if let Ok(msg) = std::env::var("YAPPATONE_SNAPSHOT_MISSING") {
-            ui.global::<KeysState>().set_desktop_missing(msg.into());
         }
         if let Ok(msg) = std::env::var("YAPPATONE_SNAPSHOT_TOAST") {
             app.borrow_mut().toast(&msg, false);

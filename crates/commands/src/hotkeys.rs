@@ -28,8 +28,6 @@ pub struct HotkeyEvent {
 pub struct DesktopStatus {
     /// Changes whenever the rest does.
     pub generation: u64,
-    /// Keys chosen in Yappatone that the desktop registered without assigning (descriptions).
-    pub missing: Vec<String>,
     /// The key the desktop gives each shortcut, by name ("app.stop_sounds" → "Ctrl+Alt+S").
     /// Empty when it has none.
     pub triggers: std::collections::HashMap<String, String>,
@@ -504,11 +502,10 @@ mod linux {
 
     type Status = std::sync::Arc<std::sync::Mutex<DesktopStatus>>;
 
-    fn set_status(status: &Status, missing: Vec<String>, triggers: HashMap<String, String>) {
+    fn set_status(status: &Status, triggers: HashMap<String, String>) {
         let mut s = status.lock().unwrap_or_else(|e| e.into_inner());
-        if s.missing != missing || s.triggers != triggers {
+        if s.triggers != triggers {
             s.generation += 1;
-            s.missing = missing;
             s.triggers = triggers;
         }
     }
@@ -620,22 +617,14 @@ mod linux {
         let mut session = None;
         // Portal shortcut id → the entry, for the current bindings.
         let mut entries: HashMap<String, PortalEntry> = HashMap::new();
-        // The desktop answers with the shortcuts it registered and their keys. An empty key on
-        // one chosen in Yappatone means the desktop's confirmation dialog was closed; it won't
-        // ask again for that id.
+        // The desktop answers with the shortcuts it registered and their keys (empty for none).
         let report = |shortcuts: &[Shortcut], entries: &HashMap<String, PortalEntry>| {
-            let mut missing = Vec::new();
             let mut triggers = HashMap::new();
             for b in shortcuts {
                 let Some(e) = entries.get(b.id()) else { continue };
-                let key = b.trigger_description().trim().to_string();
-                if key.is_empty() && e.ours {
-                    missing.push(e.description.clone());
-                }
-                triggers.insert(e.name.clone(), key);
+                triggers.insert(e.name.clone(), b.trigger_description().trim().to_string());
             }
-            missing.sort();
-            set_status(&status, missing, triggers);
+            set_status(&status, triggers);
         };
         loop {
             tokio::select! {
@@ -647,7 +636,7 @@ mod linux {
                         }
                         entries.clear();
                         if list.is_empty() {
-                            set_status(&status, Vec::new(), HashMap::new());
+                            set_status(&status, HashMap::new());
                             continue;
                         }
                         let shortcuts: Vec<NewShortcut> = list
@@ -672,10 +661,7 @@ mod linux {
                                     Err(e) => {
                                         // Usually the user declined the desktop's dialog.
                                         log::warn!("binding shortcuts failed: {e}");
-                                        let mut missing: Vec<String> =
-                                            entries.values().filter(|e| e.ours).map(|e| e.description.clone()).collect();
-                                        missing.sort();
-                                        set_status(&status, missing, HashMap::new());
+                                        set_status(&status, HashMap::new());
                                     }
                                 }
                                 session = Some(s);

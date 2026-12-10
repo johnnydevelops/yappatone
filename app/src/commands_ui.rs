@@ -79,8 +79,8 @@ pub struct Cmds {
     /// Keys held down in the window (in-app keys), with the bindings they started.
     window_held: Vec<(String, Vec<u32>)>,
     pub backend_name: String,
-    /// Last seen counter of the desktop's "registered without a key" list.
-    unassigned_seen: u64,
+    /// Last seen counter of the desktop's assigned keys.
+    desktop_seen: u64,
     /// The "set key" dialog is reading the key from the keyboard itself.
     physical_capture: bool,
     runner: Runner,
@@ -108,7 +108,7 @@ impl Cmds {
             bindings: Vec::new(),
             window_held: Vec::new(),
             backend_name: "not started".into(),
-            unassigned_seen: 0,
+            desktop_seen: 0,
             physical_capture: false,
             runner: Runner::new(),
             listener: None,
@@ -832,17 +832,8 @@ impl App {
         // What the desktop's shortcut system assigned.
         if let Some(b) = self.cmds.hotkeys.as_ref() {
             let st = b.desktop_status();
-            if st.generation != self.cmds.unassigned_seen {
-                self.cmds.unassigned_seen = st.generation;
-                let text = if st.missing.is_empty() {
-                    String::new()
-                } else {
-                    format!("No key from your desktop yet: {}", st.missing.join(", "))
-                };
-                if !st.missing.is_empty() {
-                    self.toast("Some keys weren't set up by your desktop. See the Keys page.", true);
-                }
-                self.ui().global::<KeysState>().set_desktop_missing(text.into());
+            if st.generation != self.cmds.desktop_seen {
+                self.cmds.desktop_seen = st.generation;
                 self.refresh_keys();
             }
         }
